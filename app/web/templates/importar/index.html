@@ -5,6 +5,10 @@
 {% block mensagens %}
   {% if erro %}{% call alerta("erro") %}{{ erro }}{% endcall %}{% endif %}
   {% if aviso %}{% call alerta("sucesso") %}{{ aviso }}{% endcall %}{% endif %}
+  {% if busca %}<div id="busca-gmail">{% call alerta("" if busca.problemas else "info") %}
+    Última busca no Gmail: {{ busca.quando }}.{% if busca.faturas_novas is not none %} Faturas novas: {{ busca.faturas_novas }}.{% endif %}{% if busca.notas_novas is not none %} Notas novas: {{ busca.notas_novas }}.{% endif %}
+    {% for p in busca.problemas %}<p>{{ p }}</p>{% endfor %}
+  {% endcall %}</div>{% endif %}
 {% endblock %}
 {% block cabecalho_pagina %}
 <div class="cabecalho-titulo"><h1>Importar</h1><p class="subtitulo">Extratos, faturas de cartão e holerites.</p></div>
