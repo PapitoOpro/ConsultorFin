@@ -127,3 +127,10 @@ def test_exemplos_do_prompt_sao_aceitos_pelo_porteiro() -> None:
     for linha in texto.splitlines():
         if linha.startswith(guarda.PREFIXOS) and "<<" not in linha:
             assert guarda.decidir(linha) != guarda.NEGAR
+
+
+def test_prompt_explica_o_pedido_de_importar_do_gmail() -> None:
+    texto = _prompt(montar_argv(sessao=None))
+    for trecho in ("busca automática diária no Gmail", "`gmail-buscar`", "`gmail-notas`",
+                   "dados da Clear", "o cartão Confirmar é a confirmação", "só entra pelo painel"):
+        assert trecho in texto
