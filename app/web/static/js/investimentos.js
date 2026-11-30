@@ -39,7 +39,7 @@
                  data: meses.map(function (m) { return m[campo + "_centavos"]; }) };
       };
       criar(elMeses, {
-        tooltip: { trigger: "axis", valueFormatter: T.moeda },
+        tooltip: T.tooltip(C, { trigger: "axis", valueFormatter: T.moeda, formatter: undefined }),
         legend: { textStyle: { color: C.sec }, top: 0 },
         xAxis: { type: "category", data: meses.map(function (m) { return m.mes.slice(5) + "/" + m.mes.slice(0, 4); }),
                  axisLabel: { color: C.sec } },
@@ -68,12 +68,12 @@
       var celula = 22;
       elCal.style.height = (7 * celula + 62) + "px";
       criar(elCal, {
-        tooltip: {
+        tooltip: T.tooltip(C, {
           formatter: function (p) {
             var v = p.value[1];
             return T.esc(dataBr(p.value[0])) + "<br>" + (v > 0 ? "Ganho " : v < 0 ? "Perda " : "Zerado ") + T.esc(T.moeda(Math.abs(v)));
           }
-        },
+        }),
         visualMap: {
           type: "piecewise", show: false, dimension: 1, seriesIndex: 0,
           pieces: [

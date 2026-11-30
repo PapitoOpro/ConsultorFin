@@ -50,11 +50,12 @@
     return esc(p.name) + ": " + esc(valor);
   }
 
+  /* z-index: o padrão do ECharts (9999999) cobre o chat do consultor (50); 40 ainda fica acima do menu (30). */
   function tooltip(c, extra) {
     c = c || cores();
     return Object.assign({
       trigger: "item", backgroundColor: c.superficie, borderColor: c.borda, borderWidth: 1,
-      padding: [6, 10], extraCssText: "border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35);",
+      padding: [6, 10], extraCssText: "z-index:40;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35);",
       textStyle: { color: c.texto, fontSize: 12, fontFamily: c.fonte },
       formatter: textoTooltip
     }, extra || {});
