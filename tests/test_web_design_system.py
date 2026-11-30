@@ -269,3 +269,20 @@ def test_marca_com_nome_acessivel_igual_ao_texto_visivel() -> None:
 def test_rotulos_do_eixo_do_fluxo_usam_texto_secundario() -> None:
     js = (WEB / "static" / "js" / "graficos.js").read_text(encoding="utf-8")
     assert "C.aux" not in js
+
+
+def test_dica_dos_graficos_fica_abaixo_do_chat() -> None:
+    """O ECharts usa z-index 9999999 na dica; sem limite ela cobre o painel do consultor."""
+    js = (WEB / "static" / "js" / "graficos-tema.js").read_text(encoding="utf-8")
+    dica = re.search(r'extraCssText:\s*"([^"]*)"', js)
+    assert dica, "extraCssText"
+    z_dica = re.search(r"z-index:\s*(\d+)", dica.group(1))
+    assert z_dica, "z-index da dica"
+    for seletor in (".consultor-painel", ".consultor-balao"):
+        z = re.search(rf"^{re.escape(seletor)} \{{[^}}]*z-index:\s*(\d+)", _css(), re.M)
+        assert z and int(z_dica.group(1)) < int(z.group(1)), seletor
+
+
+def test_investimentos_usa_a_dica_do_tema() -> None:
+    js = (WEB / "static" / "js" / "investimentos.js").read_text(encoding="utf-8")
+    assert re.findall(r"tooltip:\s*(\S{0,10})", js) == ["T.tooltip("] * 2
