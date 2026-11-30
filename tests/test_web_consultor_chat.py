@@ -95,7 +95,8 @@ def test_confirmar_executa_com_o_comando_negado_liberado(cliente: TestClient, fa
     argv, entrada = falso.chamadas[-1]
     assert not any("-m app.consultor categorizar" in a for a in argv)  # nada de regra para o turno inteiro
     assert argv[argv.index("--resume") + 1] == SESSAO
-    assert entrada == "Confirmado. Execute agora a ação que foi bloqueada e conte o resultado."
+    assert entrada.startswith("Confirmado somente esta ação: Categorizar lançamento #1")
+    assert CATEGORIZAR in entrada
     ambiente = falso.ambientes[-1]
     assert ambiente[VAR_CONFIRMADO] == CATEGORIZAR  # aprovação única, feita pelo porteiro
     assert falso.marca_existia[-1]
@@ -125,7 +126,8 @@ def test_cancelar_nao_libera_comando(cliente: TestClient, falso: FalsoClaude) ->
     r = cliente.post("/consultor/confirmar", json={"sessao": SESSAO, "token": token, "aceitar": False})
     assert r.status_code == 200
     argv, entrada = falso.chamadas[-1]
-    assert entrada == "Cancelado. Não faça essa alteração."
+    assert entrada.startswith("Cancelado somente esta ação: Categorizar lançamento #1")
+    assert "app.consultor" not in entrada
     assert not any("-m app.consultor categorizar" in a for a in argv)
     assert falso.ambientes[-1] == {}
 
@@ -279,3 +281,21 @@ def test_settings_limpos_e_chave_nomeada(tmp_path: Path) -> None:
     arq.write_text(json.dumps({"disableAllHooks": True}), encoding="utf-8")
     assert not settings_do_projeto_seguros(tmp_path)
     assert settings_inseguros(tmp_path) == ("settings.json", "disableAllHooks")
+
+
+@pytest.mark.parametrize("aceitar", [True, False])
+def test_com_dois_cartoes_cada_decisao_nomeia_so_a_sua_acao(cliente: TestClient, falso: FalsoClaude,
+                                                            aceitar: bool) -> None:
+    comandos = [f".venv/Scripts/python -m app.consultor {c} --mes 2026-11" for c in ("gmail-buscar", "gmail-notas")]
+    resultado = {"type": "result", "subtype": "success", "is_error": False, "session_id": SESSAO,
+                 "permission_denials": [{"tool_name": "Bash", "tool_input": {"command": c}} for c in comandos]}
+    falso.linhas = [json.dumps(resultado)]
+    cartoes = [e for e in _eventos(_mensagem(cliente, "importar faturas e dados da Clear").text)
+               if e["tipo"] == "confirmar"]
+    assert len(cartoes) == 2
+    cliente.post("/consultor/confirmar",
+                 json={"sessao": SESSAO, "token": cartoes[1]["token"], "aceitar": aceitar})
+    entrada = falso.chamadas[-1][1]
+    assert cartoes[1]["descricao"] in entrada and cartoes[0]["descricao"] not in entrada
+    assert "não as tente de novo" in entrada
+    assert (comandos[1] in entrada) is aceitar and comandos[0] not in entrada

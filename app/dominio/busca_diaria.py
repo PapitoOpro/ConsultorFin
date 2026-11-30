@@ -1,11 +1,14 @@
 """Registro da última busca automática no Gmail e o aviso mostrado na tela Importar."""
 import json
+import logging
 import sqlite3
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 
 from app import config
 from app.repo import configuracoes
+
+log = logging.getLogger(__name__)
 
 CHAVE: str = "busca_gmail"
 ATRASO: timedelta = timedelta(hours=36)
@@ -39,6 +42,18 @@ def salvar(con: sqlite3.Connection, quando: datetime, faturas: ResultadoBusca,
     configuracoes.definir(con, CHAVE, json.dumps(registro, ensure_ascii=False))
 
 
+def _resultado(dados: object) -> ResultadoBusca:
+    """Confere os tipos do registro; levanta se algum não for o gravado por `salvar`."""
+    r = ResultadoBusca(**dados)  # type: ignore[arg-type]
+    contagens = (r.novas, r.sem_senha, r.ilegiveis)
+    flags_ok = type(r.ok) is bool and type(r.limite_atingido) is bool
+    contagens_ok = all(type(n) is int and n >= 0 for n in contagens)
+    erro_ok = r.erro is None if r.ok else isinstance(r.erro, str)
+    if not (flags_ok and contagens_ok and erro_ok):
+        raise ValueError("Registro de busca inválido.")
+    return r
+
+
 def _problemas(faturas: ResultadoBusca, notas: ResultadoBusca, atrasada: bool) -> tuple[str, ...]:
     saida = [f"{rotulo}: {r.erro}" for rotulo, r in (("Faturas", faturas), ("Notas", notas)) if not r.ok]
     if notas.sem_senha > 0:
@@ -62,10 +77,11 @@ def aviso(con: sqlite3.Connection, agora: datetime) -> AvisoBusca | None:
     try:
         dados = json.loads(bruto)
         quando = datetime.fromisoformat(dados["quando"])
-        faturas, notas = ResultadoBusca(**dados["faturas"]), ResultadoBusca(**dados["notas"])
+        faturas, notas = _resultado(dados["faturas"]), _resultado(dados["notas"])
         problemas = _problemas(faturas, notas, agora - quando > ATRASO)
         return AvisoBusca(quando.astimezone(FUSO).strftime("%d/%m/%Y às %H:%M"),
                           faturas.novas if faturas.ok else None, notas.novas if notas.ok else None,
                           problemas)
-    except (ValueError, TypeError, KeyError):
+    except Exception as exc:  # noqa: BLE001 - só exibição: registro ruim não derruba a tela Importar
+        log.warning("event=busca_diaria_registro_invalido erro=%s", type(exc).__name__)
         return None
