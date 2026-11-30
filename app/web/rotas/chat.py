@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool, StrictStr
 
 from app import config
-from app.chat.turno import ENTRADA_CANCELADO, ENTRADA_CONFIRMADO, rodar_turno
+from app.chat.turno import entrada_decisao, rodar_turno
 
 router = APIRouter()
 
@@ -48,6 +48,6 @@ async def confirmar(request: Request, corpo: Confirmacao) -> Response:
     if comando is None:
         estado.liberar(corpo.sessao)
         return JSONResponse({"erro": MSG_TOKEN}, status_code=404)
-    entrada = ENTRADA_CONFIRMADO if corpo.aceitar else ENTRADA_CANCELADO
-    return _stream(rodar_turno(estado, request.app.state.claude_fn, sessao=corpo.sessao, entrada=entrada,
+    return _stream(rodar_turno(estado, request.app.state.claude_fn, sessao=corpo.sessao,
+                               entrada=entrada_decisao(comando, corpo.aceitar),
                                confirmado=comando if corpo.aceitar else None))

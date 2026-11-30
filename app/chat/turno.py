@@ -11,14 +11,22 @@ import anyio
 
 from app.chat.argv import montar_argv
 from app.chat.estado import EstadoChat
-from app.chat.eventos import MSG_ERRO, traduzir_linha
+from app.chat.eventos import MSG_ERRO, descrever, traduzir_linha
 from app.chat.guarda import VAR_CONFIRMADO, VAR_MARCA
 
 log = logging.getLogger(__name__)
 
 ClaudeFn = Callable[[list[str], str, dict[str, str]], AsyncIterator[str]]
-ENTRADA_CONFIRMADO = "Confirmado. Execute agora a ação que foi bloqueada e conte o resultado."
-ENTRADA_CANCELADO = "Cancelado. Não faça essa alteração."
+OUTRAS_ACOES = "As outras ações bloqueadas aguardam o cartão delas; não as tente de novo."
+
+
+def entrada_decisao(comando: str, aceitar: bool) -> str:
+    """Mensagem ao modelo depois do cartão: com vários pendentes, diz qual foi decidido."""
+    acao = descrever(comando) or "a ação bloqueada"
+    if not aceitar:
+        return f"Cancelado somente esta ação: {acao}. Não a execute. {OUTRAS_ACOES}"
+    return (f"Confirmado somente esta ação: {acao}. Execute agora, exatamente assim, só este comando:\n"
+            f"{comando}\n{OUTRAS_ACOES} Depois conte o resultado.")
 
 
 def sse(evento: dict[str, Any]) -> str:

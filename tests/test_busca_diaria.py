@@ -112,3 +112,25 @@ def test_main_sem_banco(tmp_path, capsys) -> None:
     assert main(["--db", str(tmp_path / "nao.db")]) == 1
     assert not (tmp_path / "nao.db").exists()
     assert "event=busca_diaria_falhou erro=SemBanco" in capsys.readouterr().err
+
+
+_QUANDO = '"quando": "2026-10-23T07:00:00-03:00"'
+_OK = '{"ok": true}'
+
+
+@pytest.mark.parametrize("bruto", [
+    '{"quando": "0001-01-01T00:00:00+00:00", "faturas": {"ok": true}, "notas": {"ok": true}}',
+    '{"quando": "9999-12-31T23:59:00-05:00", "faturas": {"ok": true}, "notas": {"ok": true}}',
+    "[" * 100_000 + "]" * 100_000,
+    f'{{{_QUANDO}, "faturas": {{"ok": 0}}, "notas": {_OK}}}',
+    f'{{{_QUANDO}, "faturas": {{"ok": "false"}}, "notas": {_OK}}}',
+    f'{{{_QUANDO}, "faturas": {{"ok": false}}, "notas": {_OK}}}',
+    f'{{{_QUANDO}, "faturas": {{"ok": true, "novas": "x"}}, "notas": {_OK}}}',
+    f'{{{_QUANDO}, "faturas": {_OK}, "notas": {{"ok": true, "sem_senha": 1e400}}}}',
+    f'{{{_QUANDO}, "faturas": {_OK}, "notas": {{"ok": true, "ilegiveis": -1}}}}',
+    f'{{{_QUANDO}, "faturas": {_OK}, "notas": {{"ok": true, "limite_atingido": "nao"}}}}',
+], ids=["ano-1", "ano-9999", "aninhado", "ok-int", "ok-texto", "falha-sem-erro", "novas-texto",
+        "infinito", "negativo", "limite-texto"])
+def test_registro_com_valores_invalidos_e_ignorado(con, bruto: str) -> None:
+    configuracoes.definir(con, CHAVE, bruto)
+    assert aviso(con, AGORA) is None
