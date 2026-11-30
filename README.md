@@ -34,6 +34,8 @@ Detalhes: seções 8 a 10 de [docs/PASSO-A-PASSO.md](docs/PASSO-A-PASSO.md).
 ## Faturas do Gmail (opcional)
 O consultor busca e-mails de fatura (Itaú, Nubank, Porto, Mercado Pago), baixa os PDFs e monta uma **fila na tela Importar**: você decide Importar ou Pular e informa a senha. Acesso somente leitura. Atenção: o e-mail da Nubank é reconhecido, mas o PDF dela ainda não é lido (só Itaú, Porto e Mercado Pago); use Pular. Configuração única: [docs/GMAIL-CONFIGURACAO.md](docs/GMAIL-CONFIGURACAO.md).
 
+Na VPS, uma busca automática roda todo dia às 07:00 (Brasília), para o mês anterior e o atual: faturas vão para a fila (você confirma em Importar) e as notas de negociação da Clear são importadas sem confirmação. A tela Importar mostra a última busca e destaca falhas. Instalação: seção Produção.
+
 ## Onde ficam os dados
 Tudo em `data/` (ignorado pelo git):
 - `consultorfin.db`: banco SQLite. Backup = copiar esse arquivo.
@@ -54,6 +56,18 @@ Tudo em `data/` (ignorado pelo git):
 
 ## Produção (VPS)
 O app não tem login: nunca exponha a porta diretamente. Em produção roda como serviço systemd (uvicorn em 127.0.0.1) atrás de Cloudflare Tunnel + Cloudflare Access (e-mail com código). Atualizar: `git pull` e reiniciar o serviço (as migrações rodam na subida). O chat sobe com limite de memória no serviço (o `claude -p` roda dentro dele) e só liga se o porteiro aceitar a configuração do `.claude/` (sem `permissions.allow`, `hooks`, `env` ou `disableAllHooks` em `settings*.json`). Backup semanal criptografado do banco via rclone (cron).
+
+Busca diária no Gmail (instalar uma vez, na pasta do projeto):
+
+```bash
+sudo cp deploy/consultorfin-gmail.service deploy/consultorfin-gmail.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now consultorfin-gmail.timer
+sudo systemctl start consultorfin-gmail   # teste imediato
+journalctl -u consultorfin-gmail -n 20    # resultado
+```
+
+As unidades usam o usuário `ubuntu` e a pasta `/home/ubuntu/consultorfin`; ajuste se for outra.
 
 O repositório é público: nunca versione extratos, faturas, holerites, banco, chaves ou tokens.
 

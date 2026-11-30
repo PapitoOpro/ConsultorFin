@@ -82,7 +82,8 @@ Em vez de baixar cada fatura à mão, peça ao consultor: "pesquisar faturas de 
 - Cada item mostra emissor, final do cartão e vencimento (o que vier no e-mail; o resto aparece como "não identificado"). Faturas já importadas vêm marcadas, com **Pular** como padrão.
 - **Importar** abre o fluxo normal de fatura (prévia e confirmação). Se a senha estiver guardada, ela é usada sozinha; senão você a digita. **Pular** descarta o item sem gravar nada.
 - **Nubank:** o e-mail é reconhecido e entra na fila, mas o app ainda não lê o PDF da Nubank (só Itaú, Porto e Mercado Pago). Use **Pular** nesses itens.
-- Pendentes e PDFs temporários expiram em 7 dias. Nada é importado sem o seu clique.
+- Pendentes e PDFs temporários expiram em 7 dias. Nenhuma fatura é importada sem o seu clique.
+- **Busca automática (VPS):** todo dia às 07:00 o sistema busca sozinho as faturas e as notas da Clear do mês anterior e do atual. Faturas entram na fila; notas são importadas sem confirmação. No topo da tela Importar aparece a última busca, com aviso se o acesso ao Gmail falhar, se alguma nota não abrir ou se a rotina estiver parada há mais de 36 horas. No chat, "importar faturas e dados da Clear" faz a busca na hora (um botão **Confirmar** para cada uma). Uma fatura pendente que expira volta à fila enquanto o e-mail estiver nesse período.
 - O acesso é somente leitura (o app não envia, apaga nem marca e-mails). Configuração única: [GMAIL-CONFIGURACAO.md](GMAIL-CONFIGURACAO.md). Se o acesso expirar, o consultor avisa.
 
 ## Senhas de PDF guardadas

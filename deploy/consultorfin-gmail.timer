@@ -1,0 +1,9 @@
+[Unit]
+Description=ConsultorFin: busca diária no Gmail às 07:00 (Brasília)
+
+[Timer]
+OnCalendar=*-*-* 07:00:00 America/Sao_Paulo
+Persistent=true
+
+[Install]
+WantedBy=timers.target
