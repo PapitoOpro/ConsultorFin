@@ -1,0 +1,14 @@
+[Unit]
+Description=ConsultorFin: busca diária no Gmail
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/consultorfin
+ExecStart=/home/ubuntu/consultorfin/.venv/bin/python -m app.busca_diaria
+NoNewPrivileges=true
+PrivateTmp=true
+MemoryMax=300M
+TimeoutStartSec=600
