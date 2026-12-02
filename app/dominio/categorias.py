@@ -8,17 +8,27 @@ from typing import Any
 from app.db import transacao
 from app.repo import categorias as repo
 
-PADROES_FATURA_PADRAO: list[str] = ["PAG FATURA", "FATURA CARTAO", "PAGAMENTO CARTAO"]
+PADROES_FATURA_PADRAO: list[str] = [
+    "PAG FATURA", "FATURA CARTAO", "PAGAMENTO CARTAO",
+    # Itaú: PDF "Extrato conta corrente" e OFX
+    "PAGAMENTO DE FATURA", "FATURA PAGA", "DEBITO AUTOMATICO FATURA", "FATURA ITAU",
+]
 _MEIOS_TRANSFERENCIA = ("PIX", "TED", "TRANSF")
+
+
+def _comparavel(texto: str) -> str:
+    """Minúsculas e sem acento ("DÉBITO" casa com "DEBITO")."""
+    base = unicodedata.normalize("NFKD", texto.casefold())
+    return "".join(c for c in base if not unicodedata.combining(c))
 
 
 def classificar_tipo(descricao: str, valor_centavos: int, nome_titular: str | None,
                      padroes_fatura: list[str]) -> str:
-    desc = descricao.casefold()
-    titular = (nome_titular or "").strip().casefold()
+    desc = _comparavel(descricao)
+    titular = _comparavel((nome_titular or "").strip())
     if titular and titular in desc and any(m.casefold() in desc for m in _MEIOS_TRANSFERENCIA):
         return "transferencia"
-    if any(p.casefold() in desc for p in padroes_fatura if p.strip()):
+    if any(_comparavel(p) in desc for p in padroes_fatura if p.strip()):
         return "pagamento_fatura"
     return "entrada" if valor_centavos > 0 else "saida"
 
