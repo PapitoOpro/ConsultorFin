@@ -110,3 +110,16 @@ def test_importar_classifica_e_categoriza(con) -> None:
     assert rows["PIX TRANSF RAFAEL"] == ("transferencia", None)
     assert rows["PAG FATURA ITAU"] == ("pagamento_fatura", cat)
     assert rows["SALARIO"] == ("entrada", None)
+
+
+def test_pagamento_de_fatura_textos_do_itau() -> None:
+    from app.dominio.categorias import PADROES_FATURA_PADRAO as padrao
+    for desc in ("PAGAMENTO DE FATURA FATURA PAGA ITAU PLATINU",  # PDF novo
+                 "DÉBITO AUTOMÁTICO FATURA ITAU MULT MC GOLD",
+                 "DEBITO AUTOMATICO FATURA ITAU MULT MC GOLD",
+                 "FATURA PAGA Passai Gold",                       # OFX
+                 "FATURA ITAU MULT MC GOLD",
+                 "PAG FATURA ITAU"):
+        assert classificar_tipo(desc, -5000, None, padrao) == "pagamento_fatura", desc
+    for desc in ("PAGAMENTO DE BOLETO EMPRESA X", "PIX RECEBIDO FATURAMENTO LTDA"):
+        assert classificar_tipo(desc, -5000, None, padrao) == "saida", desc
