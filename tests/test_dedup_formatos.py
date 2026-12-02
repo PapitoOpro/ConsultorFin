@@ -284,3 +284,71 @@ def test_descricao_com_acento_quebrado_entre_formatos_nao_duplica(con: Any) -> N
     assert _total(con) == 1
     dois = [ofx, LinhaImportada(data="2026-08-31", descricao="PIX TRANSF Vitoria30 08", valor_centavos=4300)]
     assert _ofx_imp(con, conta, dois).novos == 1  # duas transações iguais no arquivo: só a 2ª é nova
+
+
+# --- Layouts com data e texto diferentes (data da transação x data de compensação) ---------------
+
+def _imp(con: Any, conta: int, nome: str, linhas: list[LinhaImportada]) -> ResumoImportacao:
+    return importar(con, conta, nome, nome.encode(), _ParserFixo(linhas), HOJE)
+
+
+ANTIGO = [  # OFX / PDF antigo: data de compensação, texto abreviado
+    LinhaImportada("2026-11-03", "PIX QRS Joaquim Pe31 10", -300),
+    LinhaImportada("2026-11-03", "PIX TRANSF 12 345 31 10", 4400),
+    LinhaImportada("2026-11-04", "PIX TRANSF AB Serv04/11", 15000),
+    LinhaImportada("2026-11-16", "CREDIARIO BANCO 11111", 120000),
+]
+NOVO = [  # PDF "Extrato conta corrente": data da transação, texto completo
+    LinhaImportada("2026-10-31", "PAGAMENTO DE PIX QR CODE JOAQUIM PEREIRA ALVES", -300),
+    LinhaImportada("2026-10-31", "PIX RECEBIDO 12.345.678 FULANA DE TAL", 4400),
+    LinhaImportada("2026-11-04", "PIX RECEBIDO AB SERVICOS E CONSULTORIA LTDA", 15000),
+    LinhaImportada("2026-11-14", "ENTRADA CREDIARIO BANCO 11111", 120000),
+    LinhaImportada("2026-11-20", "PIX RECEBIDO AB SERVICOS E CONSULTORIA LTDA", 15000),
+]
+
+
+def test_layout_novo_sobre_antigo_nao_duplica(con: Any) -> None:
+    conta = _conta(con)
+    _imp(con, conta, "antigo", ANTIGO)
+    sim = simular_importacao(con, conta, "novo", b"novo", _ParserFixo(NOVO))
+    r = _imp(con, conta, "novo", NOVO)
+    assert (sim.novos, sim.ignorados) == (1, 4)
+    assert (r.novos, r.ignorados) == (1, 4)
+    assert _total(con) == 5
+
+
+def test_layout_antigo_sobre_novo_nao_duplica(con: Any) -> None:
+    conta = _conta(con)
+    _imp(con, conta, "novo", NOVO)
+    assert (_imp(con, conta, "antigo", ANTIGO).novos, _total(con)) == (0, 5)
+
+
+def test_descricao_diferente_nao_casa_mesmo_valor_perto(con: Any) -> None:
+    conta = _conta(con)
+    _imp(con, conta, "a", [LinhaImportada("2026-11-03", "PIX TRANSF MARIA 03/11", 5000)])
+    r = _imp(con, conta, "b", [LinhaImportada("2026-11-02", "PIX RECEBIDO JOAO DA SILVA", 5000)])
+    assert r.novos == 1
+
+
+def test_fora_da_janela_nao_casa(con: Any) -> None:
+    conta = _conta(con)
+    _imp(con, conta, "a", [LinhaImportada("2026-11-03", "PIX TRANSF AB Serv03/11", 15000)])
+    r = _imp(con, conta, "b", [LinhaImportada("2026-11-10", "PIX RECEBIDO AB SERVICOS", 15000)])
+    assert r.novos == 1
+
+
+def test_sem_texto_util_so_casa_dentro_do_periodo_do_arquivo(con: Any) -> None:
+    conta = _conta(con)
+    _imp(con, conta, "a", [LinhaImportada("2026-11-02", "PIX TRANSF 12 345 02 11", 4400)])
+    fora = [LinhaImportada("2026-11-04", "PIX RECEBIDO 12345678", 4400),
+            LinhaImportada("2026-11-05", "IOF", -10)]
+    assert _imp(con, conta, "b", fora).novos == 2
+
+
+def test_cada_existente_casa_uma_vez_so(con: Any) -> None:
+    conta = _conta(con)
+    _imp(con, conta, "a", [LinhaImportada("2026-11-04", "PIX TRANSF AB Serv04/11", 15000)])
+    dois = [LinhaImportada("2026-11-03", "PIX RECEBIDO AB SERVICOS", 15000),
+            LinhaImportada("2026-11-04", "PIX RECEBIDO AB SERVICOS", 15000)]
+    assert _imp(con, conta, "b", dois).novos == 1
+    assert _total(con) == 2

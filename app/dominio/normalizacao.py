@@ -19,6 +19,28 @@ def so_letras(texto: str) -> str:
     return re.sub(r"[^a-z]", "", normalizar_descricao(texto))
 
 
+# Palavras que só dizem o meio ou a direção do movimento (variam entre layouts do mesmo banco).
+_GENERICAS = frozenset(
+    "pix qr qrs code transf transferencia recebido recebida enviado enviada pagamento pagto pag "
+    "debito credito automatico aut entrada saida boleto ted doc de da do das dos em para com ltda"
+    .split())
+
+
+def palavras_chave(texto: str) -> set[str]:
+    """Palavras de 3+ letras que identificam a contraparte (sem as genéricas)."""
+    return {p for p in re.findall(r"[a-z]+", normalizar_descricao(texto))
+            if len(p) >= 3 and p not in _GENERICAS}
+
+
+def descricoes_compativeis(a: str, b: str) -> bool | None:
+    """True se alguma palavra-chave de uma é prefixo de uma da outra (textos truncados);
+    None se um dos lados não tem palavra-chave (nada a comparar)."""
+    pa, pb = palavras_chave(a), palavras_chave(b)
+    if not pa or not pb:
+        return None
+    return any(x.startswith(y) or y.startswith(x) for x in pa for y in pb)
+
+
 def hash_chave_v2(conta_uuid: str, data: str, descricao_normalizada: str, valor_centavos: int,
                   ocorrencia: int) -> str:
     """Fórmula única da chave v2 (prefixo "v2|" separa o espaço de chaves do da legada)."""
