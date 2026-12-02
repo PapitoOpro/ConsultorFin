@@ -10,6 +10,8 @@ from datetime import date, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, RedirectResponse, Response
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -30,6 +32,29 @@ WEB_DIR: Path = Path(__file__).resolve().parent / "web"
 
 log = logging.getLogger(__name__)
 
+# Tela de cada seção com envios (POST); seção fora daqui volta ao Início.
+_TELA_DA_SECAO = {
+    "importar": "/importar", "faturas": "/importar", "senhas": "/importar",
+    "holerites": "/holerites", "investimentos": "/investimentos", "lancamentos": "/lancamentos",
+    "cadastros": "/cadastros", "categorias": "/cadastros",
+}
+
+
+def _tela_para_reenviar(caminho: str) -> str:
+    return _TELA_DA_SECAO.get(caminho.strip("/").split("/", 1)[0], "/")
+
+
+async def _metodo_nao_permitido(request: Request, exc: StarletteHTTPException) -> Response:
+    """O login do Cloudflare Access no meio de um envio devolve o navegador com GET a uma rota
+    só POST: em vez do erro cru, volta à tela de origem pedindo para enviar de novo."""
+    if (exc.status_code == 405 and request.method == "GET"
+            and not request.headers.get("HX-Request")):
+        log.info("event=envio_perdido caminho=%s", request.url.path)
+        destino = _tela_para_reenviar(request.url.path)
+        return RedirectResponse(f"{destino}?reenviar=1", status_code=303)
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code,
+                        headers=getattr(exc, "headers", None))
+
 
 def create_app(caminho_db: Path | None = None) -> FastAPI:
     destino = config.DB_PATH if caminho_db is None else caminho_db
@@ -45,6 +70,7 @@ def create_app(caminho_db: Path | None = None) -> FastAPI:
         yield
 
     app = FastAPI(title="ConsultorFin", lifespan=lifespan)
+    app.add_exception_handler(405, _metodo_nao_permitido)  # type: ignore[arg-type]
     app.state.caminho_db = destino
     app.state.dir_relatorios = config.DIR_RELATORIOS  # testes sobrescrevem
     def contexto_menu(request: Request) -> dict[str, int]:

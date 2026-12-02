@@ -160,9 +160,13 @@ def _previa(request: Request, con: Any, token: str, envio: Envio, conta_txt: str
     return _render(request, "previa.html", {**ctx, "aviso": aviso})
 
 
+MSG_REENVIAR = ("Sua sessão expirou durante o envio e ele não chegou ao app. Nada foi gravado: "
+                "envie o arquivo de novo.")
+
+
 @router.get("/importar", response_class=HTMLResponse)
-def pagina(request: Request, con: Any = Depends(get_con)) -> HTMLResponse:
-    return _pagina_inicial(request, con)
+def pagina(request: Request, con: Any = Depends(get_con), reenviar: str = "") -> HTMLResponse:
+    return _pagina_inicial(request, con, erro=MSG_REENVIAR if reenviar else None)
 
 
 def _pdf_eh_extrato(arquivo: UploadFile) -> bool:
