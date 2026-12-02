@@ -5,15 +5,23 @@ import uuid
 from app.db import sem_acento
 
 
-def contar_parecidos(con: sqlite3.Connection, conta_id: int, data: str, valor_centavos: int,
-                     letras: str, excluir_importacao: int | None = None) -> int:
-    """Lançamentos importados da conta no mesmo dia e valor cuja descrição, só em letras, é `letras`."""
-    from app.dominio.normalizacao import so_letras
-    rows = con.execute(
-        "SELECT descricao FROM lancamentos WHERE conta_id = ? AND data = ? AND valor_centavos = ?"
-        " AND importacao_id IS NOT NULL AND (? IS NULL OR importacao_id <> ?)",
-        (conta_id, data, valor_centavos, excluir_importacao, excluir_importacao)).fetchall()
-    return sum(1 for r in rows if so_letras(str(r["descricao"])) == letras)
+def importados_mesmo_valor(con: sqlite3.Connection, conta_id: int, valor_centavos: int,
+                           inicio: str, fim: str, excluir_importacao: int | None = None
+                           ) -> list[sqlite3.Row]:
+    """Lançamentos vindos de importação com o valor, entre as datas: id, data, descricao, origem
+    e o período da importação de origem (periodo_inicio, periodo_fim)."""
+    return con.execute(
+        "SELECT l.id, l.data, l.descricao, l.origem, i.periodo_inicio, i.periodo_fim"
+        " FROM lancamentos l LEFT JOIN importacoes i ON i.id = l.importacao_id"
+        " WHERE l.conta_id = ? AND l.valor_centavos = ? AND l.data BETWEEN ? AND ?"
+        " AND l.importacao_id IS NOT NULL AND (? IS NULL OR l.importacao_id <> ?)"
+        " ORDER BY l.data, l.id",
+        (conta_id, valor_centavos, inicio, fim, excluir_importacao, excluir_importacao)).fetchall()
+
+
+def id_por_chave(con: sqlite3.Connection, chave: str) -> int | None:
+    row = con.execute("SELECT id FROM lancamentos WHERE chave_deduplicacao = ?", (chave,)).fetchone()
+    return None if row is None else int(row["id"])
 
 
 def chave_existe(con: sqlite3.Connection, chave: str) -> bool:

@@ -4,12 +4,12 @@ import json
 from collections.abc import Mapping
 from typing import Any
 from dataclasses import dataclass, field
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 from app.db import transacao
 from app.dominio.categorias import PADROES_FATURA_PADRAO, aplicar_regras, classificar_tipo
 from app.dominio.lancamentos import chave_deduplicacao, chave_deduplicacao_legada
-from app.dominio.normalizacao import normalizar_descricao, so_letras
+from app.dominio.normalizacao import descricoes_compativeis, normalizar_descricao, so_letras
 from app.dominio.casamento import PropostaCasamento, propostas_com_detalhes  # noqa: F401 - reexport
 from app.dominio.dinheiro import formatar_brl, iso_para_br
 from app.importacao.base import ErroLeitura, LinhaImportada, Parser, ResultadoLeitura
@@ -101,19 +101,66 @@ def _com_chaves(conta_uuid: str, linhas: list[LinhaImportada]
     return out
 
 
-def _ja_existe(con: Any, nova: str, legada: str) -> bool:
-    return lancamentos.chave_existe(con, nova) or lancamentos.chave_existe(con, legada)
+JANELA_DIAS = 4  # data da transação x data de compensação (fim de semana + feriado)
 
 
-def _ja_existe_parecida(con: Any, conta_id: int, l: LinhaImportada, vistas: dict[tuple[str, int, str], int],
-                        imp_id: int | None) -> bool:
-    """Mesma transação vinda de outro formato (descrição escrita diferente): mesmo dia, valor e
-    letras da descrição; conta ocorrências para não esconder duas transações iguais do arquivo."""
-    letras = so_letras(l.descricao)
-    trio = (l.data, l.valor_centavos, letras)
-    vistas[trio] = vistas.get(trio, 0) + 1
-    return bool(letras) and lancamentos.contar_parecidos(
-        con, conta_id, l.data, l.valor_centavos, letras, imp_id) >= vistas[trio]
+class _Deduplicador:
+    """Decide se cada linha do arquivo já está na conta. Cada lançamento existente cobre no
+    máximo uma linha, para não esconder duas transações iguais do arquivo.
+
+    Além da chave exata, reconhece a mesma transação vinda de outro formato ou layout: mesmo
+    valor, data até JANELA_DIAS de distância e descrição compatível (mesmas letras no mesmo dia,
+    ou uma palavra-chave em comum). Sem palavra-chave em algum dos lados (ex.: "PIX TRANSF 12 345"),
+    só casa se um arquivo cobre a data do outro (o existente cai no período deste arquivo, ou a
+    linha cai no período da importação do existente): aí a transação viria nos dois."""
+
+    def __init__(self, con: Any, conta_id: int, leitura: ResultadoLeitura, imp_id: int | None) -> None:
+        self.con, self.conta_id, self.imp_id = con, conta_id, imp_id
+        datas = [l.data for l in leitura.linhas]
+        self.periodo = leitura.periodo or ((min(datas), max(datas)) if datas else None)
+        self.usados: set[int] = set()
+
+    def ja_existe(self, l: LinhaImportada, nova: str, legada: str) -> bool:
+        for chave in (nova, legada):
+            lid = lancamentos.id_por_chave(self.con, chave)
+            if lid is not None and lid not in self.usados:
+                self.usados.add(lid)
+                return True
+        if lancamentos.chave_existe(self.con, nova) or lancamentos.chave_existe(self.con, legada):
+            return True  # chave quitada (prevista baixada por esta transação)
+        return self._parecida(l)
+
+    def _parecida(self, l: LinhaImportada) -> bool:
+        dia = date.fromisoformat(l.data)
+        janela = timedelta(days=JANELA_DIAS)
+        letras = so_letras(l.descricao)
+        melhor: tuple[tuple[int, int], int] | None = None
+        for r in lancamentos.importados_mesmo_valor(
+                self.con, self.conta_id, l.valor_centavos, (dia - janela).isoformat(),
+                (dia + janela).isoformat(), self.imp_id):
+            if int(r["id"]) in self.usados:
+                continue
+            distancia = abs((date.fromisoformat(r["data"]) - dia).days)
+            if distancia == 0 and letras and so_letras(r["descricao"]) == letras:
+                nota = 0
+            else:
+                # origem 'holerite' etc.: a descrição foi reescrita pelo app, não serve de prova
+                compativel = (descricoes_compativeis(l.descricao, r["descricao"])
+                              if r["origem"] == "importado" else None)
+                if compativel is False or (compativel is None and not self._cobertos(l, r)):
+                    continue
+                nota = 1 if compativel else 2
+            if melhor is None or (nota, distancia) < melhor[0]:
+                melhor = ((nota, distancia), int(r["id"]))
+        if melhor is None:
+            return False
+        self.usados.add(melhor[1])
+        return True
+
+    def _cobertos(self, l: LinhaImportada, r: Any) -> bool:
+        no_arquivo = self.periodo is not None and self.periodo[0] <= r["data"] <= self.periodo[1]
+        ini, fim = r["periodo_inicio"], r["periodo_fim"]
+        return no_arquivo or bool(ini and fim and ini <= l.data <= fim)
 
 
 def simular_importacao(con: Any, conta_id: int, nome_arquivo: str, conteudo: bytes,
@@ -130,10 +177,9 @@ def simular_importacao(con: Any, conta_id: int, nome_arquivo: str, conteudo: byt
     leitura = parser.ler(conteudo)
     _exigir_datas_validas(con, conta_id, leitura)
     novos = ignorados = 0
-    vistas: dict[tuple[str, int, str], int] = {}
+    dedup = _Deduplicador(con, conta_id, leitura, None)
     for l, nova, legada in _com_chaves(conta_uuid, leitura.linhas):
-        parecida = _ja_existe_parecida(con, conta_id, l, vistas, None)  # sempre: conta ocorrências
-        if _ja_existe(con, nova, legada) or parecida:
+        if dedup.ja_existe(l, nova, legada):
             ignorados += 1
         else:
             novos += 1
@@ -176,10 +222,9 @@ def importar(con: Any, conta_id: int, nome_arquivo: str, conteudo: bytes,
     with transacao(con):
         imp_id = importacoes.criar(con, conta_id, nome_arquivo, arquivo_hash,
                                    datetime.combine(hoje, time()))
-        vistas: dict[tuple[str, int, str], int] = {}
+        dedup = _Deduplicador(con, conta_id, leitura, imp_id)
         for idx, (l, chave, legada) in enumerate(_com_chaves(conta_uuid, leitura.linhas)):
-            parecida = _ja_existe_parecida(con, conta_id, l, vistas, imp_id)  # sempre: conta ocorrências
-            if _ja_existe(con, chave, legada) or parecida:
+            if dedup.ja_existe(l, chave, legada):
                 ignorados += 1
                 continue
             lid = lancamentos.inserir_importado(con, conta_id, imp_id, l.data, l.descricao,
