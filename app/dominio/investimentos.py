@@ -7,10 +7,12 @@ import sqlite3
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from app.db import sem_acento
 from app.dominio.dinheiro import formatar_brl
+from app.importacao.b3_movimentacao import MovimentacaoB3, MovimentoB3
 from app.importacao.clear import ExtratoClear, LinhaClear
 from app.repo import inv_notas as repo_notas
 from app.repo import investimentos as repo
@@ -244,22 +246,111 @@ def importar_posicao(con: sqlite3.Connection, posicao: Any, agora: datetime) -> 
     return ResultadoPosicao(data, len(posicao.ativos), sum(a.valor_centavos for a in posicao.ativos))
 
 
+# Movimentações da B3 que mudam a quantidade em custódia. As demais (exceto proventos) ficam
+# guardadas, mas não mexem na carteira até serem conferidas com um arquivo real.
+TIPOS_QUANTIDADE = frozenset({"transferencia - liquidacao", "transferencia", "desdobro",
+                              "bonificacao em ativos", "fracao em ativos"})
+TIPOS_PROVENTO = frozenset({"rendimento", "dividendo", "juros sobre capital proprio"})
+
+
+@dataclass(frozen=True)
+class ResultadoMovimentacao:
+    lidos: int
+    novos: int
+    futuros: int  # contratos futuros ignorados (o day-trade vem das notas e do extrato)
+    periodo_inicio: str
+    periodo_fim: str
+    proventos_centavos: int  # dos movimentos novos; o dinheiro já entra pelo extrato da Clear
+    nao_aplicados: list[str]  # tipos guardados que não mudam a carteira
+
+
+def _chave_mov(m: MovimentoB3, ocorrencia: int) -> str:
+    bruto = "|".join((m.data, str(int(m.entrada)), m.tipo, m.codigo, m.instituicao, repr(m.quantidade),
+                      str(m.preco_centavos), str(m.valor_centavos), str(ocorrencia)))
+    return hashlib.sha256(bruto.encode("utf-8")).hexdigest()
+
+
+def importar_movimentacao(con: sqlite3.Connection, mov: MovimentacaoB3, agora: datetime
+                          ) -> ResultadoMovimentacao:
+    """Grava os movimentos novos (reimportar período sobreposto não duplica). Sem commit."""
+    vistas: Counter[str] = Counter()
+    novos = futuros = proventos = 0
+    nao_aplicados: set[str] = set()
+    for m in reversed(mov.movimentos):  # o arquivo vem do mais recente para o mais antigo
+        if m.futuro:
+            futuros += 1
+            continue
+        ocorrencia = _chave_mov(m, 0)
+        vistas[ocorrencia] += 1
+        if not repo.inserir_movimentacao(
+                con, data=m.data, entrada=m.entrada, tipo=m.tipo, codigo=m.codigo, produto=m.produto,
+                instituicao=m.instituicao, quantidade=m.quantidade, preco_centavos=m.preco_centavos,
+                valor_centavos=m.valor_centavos, chave=_chave_mov(m, vistas[ocorrencia]),
+                criado_em=agora.isoformat()):
+            continue
+        novos += 1
+        tipo = sem_acento(m.tipo)
+        if tipo in TIPOS_PROVENTO:
+            proventos += m.valor_centavos or 0
+        elif tipo not in TIPOS_QUANTIDADE:
+            nao_aplicados.add(m.tipo)
+    datas = [m.data for m in mov.movimentos]
+    return ResultadoMovimentacao(len(datas), novos, futuros, min(datas), max(datas), proventos,
+                                 sorted(nao_aplicados))
+
+
 @dataclass(frozen=True)
 class Carteira:
-    data: str
+    data: str | None  # data da posição B3 de base; None se montada só pela movimentação
     ativos: list[Any]
     total_centavos: int
+    movimentacao_ate: str | None = None  # última liquidação aplicada sobre a posição
+
+
+def _valor(quantidade: float, preco_centavos: int) -> int:
+    return int((Decimal(str(quantidade)) * preco_centavos).to_integral_value(ROUND_HALF_UP))
 
 
 def carteira_atual(con: sqlite3.Connection) -> Carteira | None:
-    linhas = repo.ultima_posicao(con)
-    if not linhas:
-        return None
-    return Carteira(linhas[0]["data"], linhas, sum(int(l["valor_centavos"]) for l in linhas))
+    """Última posição da B3 mais as liquidações da movimentação a partir da data dela.
+
+    A posição baixada no dia D traz a custódia antes das liquidações de D (conferido com arquivos
+    reais), por isso entram as movimentações com data >= D."""
+    base = repo.ultima_posicao(con)
+    data = str(base[0]["data"]) if base else None
+    movs = [m for m in repo.movimentacoes_desde(con, data) if sem_acento(m["tipo"]) in TIPOS_QUANTIDADE]
+    if not movs:
+        if not base:
+            return None
+        return Carteira(data, base, sum(int(l["valor_centavos"]) for l in base))
+    ativos: dict[str, dict[str, Any]] = {
+        l["codigo"]: {"codigo": l["codigo"], "produto": l["produto"], "classe": l["classe"],
+                      "quantidade": float(l["quantidade"]), "preco_centavos": int(l["preco_centavos"]),
+                      "valor_centavos": int(l["valor_centavos"]), "mudou": False} for l in base}
+    for m in movs:
+        a = ativos.setdefault(m["codigo"], {
+            "codigo": m["codigo"], "produto": m["produto"], "quantidade": 0.0, "preco_centavos": 0,
+            "classe": repo.classe_conhecida(con, m["codigo"]) or "", "valor_centavos": 0})
+        a["mudou"] = True
+        q = float(m["quantidade"])
+        a["quantidade"] += q if m["entrada"] else -q
+        # no mesmo dia da posição, o fechamento dela é mais recente que o preço da liquidação
+        if m["preco_centavos"] is not None and (data is None or m["data"] > data):
+            a["preco_centavos"] = int(m["preco_centavos"])
+    lista: list[dict[str, Any]] = []
+    for a in ativos.values():
+        q = round(a.pop("quantidade"), 8)
+        mudou = a.pop("mudou")
+        if q <= 0:
+            continue
+        valor = _valor(q, a["preco_centavos"]) if mudou else a["valor_centavos"]
+        lista.append({**a, "quantidade": q, "valor_centavos": valor})
+    lista.sort(key=lambda a: (-a["valor_centavos"], a["codigo"]))
+    return Carteira(data, lista, sum(a["valor_centavos"] for a in lista), str(movs[-1]["data"]))
 
 
 def carteira_json(c: Carteira) -> dict[str, Any]:
-    return {"data": c.data, "ativos": [
+    return {"data": c.data, "movimentacao_ate": c.movimentacao_ate, "ativos": [
         {"codigo": l["codigo"], "produto": l["produto"], "classe": l["classe"],
          "quantidade": l["quantidade"], **_din("preco", int(l["preco_centavos"])),
          **_din("valor", int(l["valor_centavos"]))} for l in c.ativos],

@@ -80,3 +80,28 @@ def ultima_posicao(con: sqlite3.Connection) -> list[sqlite3.Row]:
 def datas_de_posicao(con: sqlite3.Connection) -> list[sqlite3.Row]:
     return con.execute("SELECT data, SUM(valor_centavos) AS total_centavos FROM inv_posicoes"
                        " GROUP BY data ORDER BY data").fetchall()
+
+
+def inserir_movimentacao(con: sqlite3.Connection, *, data: str, entrada: bool, tipo: str, codigo: str,
+                         produto: str, instituicao: str, quantidade: float, preco_centavos: int | None,
+                         valor_centavos: int | None, chave: str, criado_em: str) -> bool:
+    """True se inseriu; False se a chave já existia (reimportação)."""
+    cur = con.execute(
+        "INSERT OR IGNORE INTO inv_movimentacoes (data, entrada, tipo, codigo, produto, instituicao,"
+        " quantidade, preco_centavos, valor_centavos, chave, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (data, int(entrada), tipo, codigo, produto, instituicao, quantidade, preco_centavos,
+         valor_centavos, chave, criado_em))
+    return cur.rowcount == 1
+
+
+def movimentacoes_desde(con: sqlite3.Connection, data: str | None) -> list[sqlite3.Row]:
+    """Movimentações a partir de `data` (todas, se None), em ordem cronológica."""
+    return con.execute("SELECT * FROM inv_movimentacoes WHERE data >= ? ORDER BY data, id",
+                       (data or "",)).fetchall()
+
+
+def classe_conhecida(con: sqlite3.Connection, codigo: str) -> str | None:
+    """Classe do ativo no retrato mais recente em que ele apareceu."""
+    r = con.execute("SELECT classe FROM inv_posicoes WHERE codigo = ? ORDER BY data DESC LIMIT 1",
+                    (codigo,)).fetchone()
+    return None if r is None else str(r["classe"])

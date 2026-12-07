@@ -365,3 +365,95 @@ def test_tela_mostra_taxas_e_impostos(cliente: TestClient) -> None:
     t = cliente.get("/investimentos").text
     assert "Taxas e impostos" in t and "IRRF no mês" in t and "Taxas no mês" in t
     assert "- R$ 1,31" in t and "Total desde o início" in t
+
+
+from app.importacao.b3_movimentacao import (  # noqa: E402
+    MovimentacaoIlegivel, ler_movimentacao_b3, parece_movimentacao_b3)
+
+CAB_MOV = ["Entrada/Saída", "Data", "Movimentação", "Produto", "Instituição", "Quantidade",
+           "Preço unitário", "Valor da Operação"]
+CORRETORA = "CORRETORA INVENTADA S/A"
+# Como a B3 entrega: mais recente primeiro, datas em texto, "-" sem valor, futuros com quantidade 0.
+MOVS: list[tuple[Any, ...]] = [
+    ("Credito", "02/12/2026", "Transferência - Liquidação", "IDXX11 - INDICE INVENTADO", CORRETORA, 2, 50.0, 100.0),
+    ("Debito", "01/12/2026", "Transferência - Liquidação", "ACME3 - ACME INVENTADA", CORRETORA, 25, 10.0, 250.0),
+    ("Credito", "27/11/2026", "Transferência - Liquidação", "ACME3 - ACME INVENTADA", CORRETORA, 5, 11.0, 55.0),
+    ("Debito", "24/11/2026", "Venda", "Futuro - WINZ26", CORRETORA, 0, 100100, "-"),
+    ("Credito", "24/11/2026", "Compra", "Futuro - WINZ26", CORRETORA, 0, 100000, "-"),
+    ("Credito", "20/11/2026", "Transferência - Liquidação", "NOVO11 - FUNDO INVENTADO", CORRETORA, 4, 7.0, 28.0),
+    ("Credito", "19/11/2026", "Transferência - Liquidação", "ACME3 - ACME INVENTADA", CORRETORA, 17, 12.5, 212.5),
+    ("Credito", "16/11/2026", "Rendimento", "IDXX11 - INDICE INVENTADO", CORRETORA, 1, 0.2, 0.2),
+    ("Credito", "16/11/2026", "Atualização", "IDXX11 - INDICE INVENTADO", CORRETORA, 1, "-", "-"),
+]
+
+
+def xlsx_mov(linhas: list[tuple[Any, ...]] = MOVS) -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Movimentação"
+    ws.append(CAB_MOV)
+    for l in linhas:
+        ws.append(list(l))
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_leitor_movimentacao_b3() -> None:
+    m = ler_movimentacao_b3(xlsx_mov()).movimentos
+    assert len(m) == 9 and m[0].data == "2026-12-02" and m[0].entrada and m[0].codigo == "IDXX11"
+    assert (m[1].entrada, m[1].quantidade, m[1].preco_centavos, m[1].valor_centavos) == (False, 25.0, 1000, 25000)
+    assert m[3].futuro and m[3].codigo == "WINZ26" and m[3].valor_centavos is None
+    assert m[8].tipo == "Atualização" and m[8].preco_centavos is None
+
+
+def test_movimentacao_nao_confunde_com_posicao_nem_extrato() -> None:
+    assert parece_movimentacao_b3(xlsx_mov())
+    assert not parece_posicao_b3(xlsx_mov()) and not parece_extrato_clear(xlsx_mov())
+    assert not parece_movimentacao_b3(xlsx_b3()) and not parece_movimentacao_b3(xlsx())
+    with pytest.raises(MovimentacaoIlegivel):
+        ler_movimentacao_b3(xlsx_mov([("Talvez", "02/12/2026", "X", "ACME3 - A", CORRETORA, 1, 1, 1)]))
+    with pytest.raises(MovimentacaoIlegivel):
+        ler_movimentacao_b3(xlsx_mov([]))
+
+
+def test_importar_movimentacao_nao_duplica(con: Any) -> None:
+    r = dom.importar_movimentacao(con, ler_movimentacao_b3(xlsx_mov()), datetime(2026, 12, 7))
+    assert (r.lidos, r.novos, r.futuros) == (9, 7, 2)
+    assert (r.periodo_inicio, r.periodo_fim) == ("2026-11-16", "2026-12-02")
+    assert r.proventos_centavos == 20 and r.nao_aplicados == ["Atualização"]
+    repetido = [*MOVS, MOVS[-3]]  # mesma liquidação duas vezes no dia: as duas valem
+    r2 = dom.importar_movimentacao(con, ler_movimentacao_b3(xlsx_mov(repetido)), datetime(2026, 12, 7))
+    assert r2.novos == 1 and r2.proventos_centavos == 0
+    assert con.execute("SELECT COUNT(*) FROM inv_movimentacoes").fetchone()[0] == 8
+
+
+def test_carteira_soma_movimentacao_a_partir_do_dia_da_posicao(con: Any) -> None:
+    dom.importar_posicao(con, ler_posicao_b3(xlsx_b3(), "posicao-2026-11-19-1.xlsx"), datetime(2026, 11, 19))
+    dom.importar_movimentacao(con, ler_movimentacao_b3(xlsx_mov()), datetime(2026, 12, 7))
+    c = dom.carteira_atual(con)
+    assert c is not None and c.data == "2026-11-19" and c.movimentacao_ate == "2026-12-02"
+    # ACME3: 3 + 17 (19/11) + 5 - 25 = 0 sai da carteira; o rendimento de 16/11 é anterior à posição
+    assert [(a["codigo"], a["quantidade"], a["preco_centavos"], a["valor_centavos"]) for a in c.ativos] == [
+        ("IDXX11", 5.0, 5000, 25000), ("NOVO11", 4.0, 700, 2800)]
+    assert c.ativos[0]["classe"] == "ETF" and c.ativos[1]["classe"] == ""
+    assert dom.carteira_json(c)["movimentacao_ate"] == "2026-12-02"
+
+
+def test_carteira_so_com_movimentacao(con: Any) -> None:
+    dom.importar_movimentacao(con, ler_movimentacao_b3(xlsx_mov()), datetime(2026, 12, 7))
+    c = dom.carteira_atual(con)
+    assert c is not None and c.data is None
+    assert {a["codigo"]: a["quantidade"] for a in c.ativos} == {"IDXX11": 2.0, "NOVO11": 4.0}
+
+
+def test_web_importa_movimentacao(cliente: TestClient) -> None:
+    cliente.post("/investimentos/importar",
+                 files={"arquivo": ("posicao-2026-11-19-16-25-15.xlsx", xlsx_b3())})
+    r = _enviar(cliente, xlsx_mov(), "movimentacao-2026-12-07-10-00-00.xlsx")
+    assert r.status_code == 200 and "Movimentação da B3 de 16/11/2026 a 02/12/2026 importada" in r.text
+    assert "7 movimentos novos" in r.text and "2 de contratos futuros ignorados" in r.text
+    assert "mais a movimentação até 02/12/2026" in r.text and "NOVO11" in r.text
+    assert "Guardados, mas sem mudar a carteira: Atualização" in r.text
+    r = _enviar(cliente, xlsx_mov(), "movimentacao-2026-12-07-10-00-00.xlsx")
+    assert "0 movimentos novos" in r.text
