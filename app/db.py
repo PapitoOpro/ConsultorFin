@@ -599,11 +599,31 @@ def _migracao_19(con: sqlite3.Connection) -> None:
                 " irrf_centavos = 0 WHERE tipo = 'bovespa' AND irrf_centavos BETWEEN -100 AND -1")
 
 
+def _migracao_20(con: sqlite3.Connection) -> None:
+    """Movimentação da B3: liquidações e proventos por ativo (reimportar não duplica)."""
+    con.execute(
+        "CREATE TABLE inv_movimentacoes ("
+        " id INTEGER PRIMARY KEY,"
+        " data TEXT NOT NULL,"
+        " entrada INTEGER NOT NULL,"
+        " tipo TEXT NOT NULL,"
+        " codigo TEXT NOT NULL,"
+        " produto TEXT NOT NULL,"
+        " instituicao TEXT NOT NULL,"
+        " quantidade REAL NOT NULL,"
+        " preco_centavos INTEGER,"
+        " valor_centavos INTEGER,"
+        " chave TEXT UNIQUE NOT NULL,"
+        " criado_em TEXT NOT NULL)"
+    )
+    con.execute("CREATE INDEX idx_inv_movimentacoes_data ON inv_movimentacoes(data)")
+
+
 MIGRACOES: list[Callable[[sqlite3.Connection], None]] = [
     _migracao_1, _migracao_2, _migracao_3, _migracao_4, _migracao_5, _migracao_6,
     _migracao_7, _migracao_8, _migracao_9, _migracao_10, _migracao_11, _migracao_12,
     _migracao_13, _migracao_14, _migracao_15,
-    _migracao_16, _migracao_17, _migracao_18, _migracao_19,
+    _migracao_16, _migracao_17, _migracao_18, _migracao_19, _migracao_20,
 ]
 
 

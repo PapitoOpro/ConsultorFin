@@ -11,6 +11,8 @@ from fastapi.responses import HTMLResponse
 from app.dominio import cofre_senhas
 from app.dominio import investimentos as dom
 from app.dominio import notas_negociacao as dom_notas
+from app.importacao.b3_movimentacao import (
+    MovimentacaoIlegivel, ler_movimentacao_b3, parece_movimentacao_b3)
 from app.importacao.b3_posicao import PosicaoIlegivel, ler_posicao_b3, parece_posicao_b3
 from app.importacao.clear import ClearIlegivel, ler_extrato_clear, parece_extrato_clear
 from app.repo import investimentos as repo
@@ -21,9 +23,9 @@ router = APIRouter()
 
 LIMITE_BYTES = 5 * 1024 * 1024
 MSG_FALHA = "Não foi possível importar o arquivo. Nada foi gravado."
-MSG_FORMATO = "Formato não aceito. Envie o extrato da Clear ou a posição da B3, em .xlsx."
-MSG_DESCONHECIDO = ("Não reconheci o arquivo. Envie o extrato da conta Clear ou a posição de "
-                    "custódia da B3 (posicao-….xlsx).")
+MSG_FORMATO = "Formato não aceito. Envie o extrato da Clear ou a posição ou movimentação da B3, em .xlsx."
+MSG_DESCONHECIDO = ("Não reconheci o arquivo. Envie o extrato da conta Clear, a posição de "
+                    "custódia da B3 (posicao-….xlsx) ou a movimentação da B3 (movimentacao-….xlsx).")
 
 
 LIMITE_LANCAMENTOS = 500
@@ -38,7 +40,8 @@ def _render(request: Request, nome: str, ctx: dict[str, Any], status: int = 200)
 
 def _pagina(request: Request, con: Any, *, erro: str | None = None,
             resultado: dom.ResultadoImportacao | None = None,
-            posicao: dom.ResultadoPosicao | None = None, aviso: str | None = None,
+            posicao: dom.ResultadoPosicao | None = None,
+            movimentacao: dom.ResultadoMovimentacao | None = None, aviso: str | None = None,
             status: int = 200) -> HTMLResponse:
     r = dom.resumo(con)
     mes = dom.mes_padrao(r, request.query_params.get("mes"))
@@ -47,7 +50,7 @@ def _pagina(request: Request, con: Any, *, erro: str | None = None,
     diario = dom.resultado_diario(linhas_dt)
     return _render(request, "index.html", {
         "secao": "resumo", "base_url": "/investimentos", "erro": erro, "resultado": resultado,
-        "posicao": posicao, "aviso": aviso, "provisorios": provisorios, "resumo": r,
+        "posicao": posicao, "movimentacao": movimentacao, "aviso": aviso, "provisorios": provisorios, "resumo": r,
         "notas": dom_notas.notas_json(con, f"{mes}-01", f"{mes}-31") if mes else [], "senha_notas": bool(cofre_senhas.candidatas(
             con, dom_notas.EMISSOR_COFRE, dom_notas.FINAL_COFRE)), "mes": mes, "atual": atual,
         "diario": diario, "dias_json": json.dumps(dom.dias_json(diario)),
@@ -63,7 +66,7 @@ def _erro_carregar(request: Request, nome: str, secao: str) -> HTMLResponse:
         "secao": secao, "base_url": "/investimentos", "erro": ERRO_CARREGAR,
         "resumo": dom.ResumoInvestimentos(), "mes": None, "atual": None, "categoria": None,
         "lancamentos": [], "limitado": False, "total_filtro": None, "grafico": "[]",
-        "resultado": None, "posicao": None, "aviso": None, "provisorios": [], "notas": [], "senha_notas": False,
+        "resultado": None, "posicao": None, "movimentacao": None, "aviso": None, "provisorios": [], "notas": [], "senha_notas": False,
         "carteira": None, "diario": dom.resultado_diario([]),
         "dias_json": "[]", "total_irrf": 0, "total_taxas": 0, "total_custos": 0}, 500)
 
@@ -115,7 +118,11 @@ def importar(request: Request, arquivo: UploadFile = File(...),
             posicao = dom.importar_posicao(con, ler_posicao_b3(conteudo, nome), agora)
             con.commit()
             return _pagina(request, con, posicao=posicao)
-    except (ClearIlegivel, PosicaoIlegivel) as exc:
+        if parece_movimentacao_b3(conteudo):
+            movimentacao = dom.importar_movimentacao(con, ler_movimentacao_b3(conteudo), agora)
+            con.commit()
+            return _pagina(request, con, movimentacao=movimentacao)
+    except (ClearIlegivel, PosicaoIlegivel, MovimentacaoIlegivel) as exc:
         con.rollback()
         return _pagina(request, con, erro=str(exc), status=400)
     except Exception as exc:  # noqa: BLE001
