@@ -320,6 +320,9 @@ def investimentos(con: Any, hoje: date, mes: str | None = None) -> dict[str, Any
     r = dom_inv.resumo(con)
     cart = dom_inv.carteira_atual(con)
     carteira = {} if cart is None else {"carteira": dom_inv.carteira_json(cart)}
+    pat = dom_inv.patrimonio(con, cart)
+    if pat is not None:
+        carteira["patrimonio"] = dom_inv.patrimonio_json(pat)
     if r.vazio and cart is not None:
         return {"nota": NOTA_INVESTIMENTOS, "sem_extrato": True, **carteira}
     if r.vazio:

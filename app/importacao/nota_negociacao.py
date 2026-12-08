@@ -25,7 +25,7 @@ _NEGOCIO = re.compile(
 _NUMERO_DATA = re.compile(rf"^([\d.]+)\s+(\d+)\s+({_DATA})$")
 _BOVESPA = re.compile(
     rf"^1-BOVESPA\s+(C|V)\s+(\S+)\s+(.+?)\s+([\d.]+)\s+({_DIN})\s+({_DIN})\s+([DC])$")
-_TICKER = re.compile(r"\b([A-Z]{4}\d{1,2})\b")
+_TICKER = re.compile(r"\b([A-Z]{4}\d{1,2})F?\b")  # final F: mercado fracionário, mesmo ativo
 _LIQ_PARA = re.compile(rf"liquido para ({_DATA})\s+({_DIN})\s+([DC])", re.IGNORECASE)
 _VAL_OPER = re.compile(rf"valor liquido das operacoes\s+({_DIN})\s+([DC])", re.IGNORECASE)
 _IRRF_BOV = re.compile(rf"i\.r\.r\.f\. s/ operacoes, base r\$[\d.,]+\s+({_DIN})")

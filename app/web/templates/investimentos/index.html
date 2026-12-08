@@ -12,34 +12,6 @@
 {% call alerta("sucesso") %}Extrato importado ({{ resultado.periodo_inicio|data_br }} a {{ resultado.periodo_fim|data_br }}): {{ resultado.novos }} novo{{ 's' if resultado.novos != 1 }}, {{ resultado.ignorados }} já existente{{ 's' if resultado.ignorados != 1 }}.{% endcall %}
 {% if resultado.aviso %}{% call alerta() %}{{ resultado.aviso }}{% endcall %}{% endif %}
 {% endif %}
-
-<form method="post" action="/investimentos/importar" enctype="multipart/form-data" class="painel" data-carregando>
-  <div class="painel-cabecalho"><div class="painel-titulo"><h2>Importar extrato da Clear ou arquivos da B3</h2><p class="subtitulo">Planilha .xlsx: o extrato da conta Clear, a posição de custódia da B3 (posicao-….xlsx) ou a movimentação da B3 (movimentacao-….xlsx), até 5 MB. O app reconhece sozinho. Reenviar o extrato ou a movimentação não duplica nada; reenviar a posição do mesmo dia a substitui.</p></div></div>
-  <div class="grade-form"><div class="campo"><label for="inv-arquivo">Arquivo (.xlsx)</label>
-    <input id="inv-arquivo" name="arquivo" type="file" accept=".xlsx" required></div></div>
-  <div class="acoes-form"><button type="submit">{{ icone("upload", 16) }}Importar<span class="spinner" aria-hidden="true"></span></button></div>
-</form>
-
-<section class="painel" aria-label="Notas de negociação">
-  <div class="painel-cabecalho"><div class="painel-titulo"><h2>Notas de negociação da Clear{% if mes %} · {{ mes[5:7] }}/{{ mes[:4] }}{% endif %}</h2><p class="subtitulo">O agente busca as notas no Gmail e as importa sozinho. Para abrir os PDFs ele usa a senha abaixo, guardada cifrada (nunca exibida nem enviada ao Claude). {{ 'Senha cadastrada.' if senha_notas else 'Nenhuma senha cadastrada ainda.' }}</p></div></div>
-  <form method="post" action="/investimentos/senha-notas" autocomplete="off">
-    <div class="grade-form"><div class="campo"><label for="inv-senha-notas">Senha dos PDFs das notas</label>
-      <input id="inv-senha-notas" name="senha" type="password" maxlength="64" autocomplete="off" required></div></div>
-    <div class="acoes-form"><button type="submit" class="secundario">{{ icone("check", 16) }}Guardar senha</button></div>
-  </form>
-  {% if notas %}
-  <div class="tabela-rolavel" tabindex="0" role="region" aria-label="Notas importadas"><table class="tabela-curta">
-    <thead><tr><th>Pregão</th><th>Nota</th><th class="valor">Negócios</th><th class="valor">Ajuste</th><th class="valor">Custos</th><th class="valor">IRRF</th><th class="valor">Líquido</th></tr></thead>
-    <tbody>{% for n in notas %}
-      <tr><td class="data-linha">{{ n.data|data_br }}</td><td>{{ n.numero }}</td><td class="valor">{{ n.negocios }}</td>
-        <td class="valor">{{ n.ajuste_day_trade_centavos|brl }}</td><td class="valor">{{ n.custos_centavos|brl }}</td><td class="valor">{{ n.irrf_centavos|brl }}</td>
-        <td class="valor {{ 'entrada' if n.liquido_centavos > 0 else 'saida' }}">{{ n.liquido_centavos|brl }}</td></tr>
-    {% endfor %}</tbody>
-  </table></div>
-  <p class="campo-ajuda">{{ icone("info", 14) }} O extrato chega 1 dia útil depois: enquanto o dia não aparece nele, o day-trade vem da nota; quando o extrato cobre o dia, a nota deixa de contar (nunca soma duas vezes).</p>
-  {% endif %}
-</section>
-
 {% if posicao %}
 {% call alerta("sucesso") %}Posição de {{ posicao.data|data_br }} importada: {{ posicao.ativos }} ativo{{ 's' if posicao.ativos != 1 }}, total {{ posicao.total_centavos|brl }}.{% endcall %}
 {% endif %}
@@ -48,46 +20,89 @@
 {% if movimentacao.nao_aplicados %}{% call alerta("info") %}Guardados, mas sem mudar a carteira: {{ movimentacao.nao_aplicados|join(', ') }}. Confira na próxima posição da B3.{% endcall %}{% endif %}
 {% endif %}
 
-{% if provisorios %}{% call alerta("info") %}Dias vindos das notas de negociação (day-trade e compras de ações), ainda sem extrato: {% for d in provisorios %}{{ d|data_br }}{{ ', ' if not loop.last }}{% endfor %}. Os totais e o calendário já incluem esses dias; o saldo em caixa segue o extrato.{% endcall %}{% endif %}
+{% if patrimonio %}
+{% set p = patrimonio %}
+<section class="painel inv-hero" aria-label="Patrimônio na corretora">
+  <div class="inv-hero-principal">
+    <div class="rotulo">Patrimônio na corretora</div>
+    <div class="inv-hero-valor numero">{{ p.total|brl }}</div>
+    {% if p.aportado > 0 %}
+    <div class="inv-hero-ganho {{ 'entrada' if p.ganho > 0 else 'saida' if p.ganho < 0 }}">{{ icone('trending-up' if p.ganho >= 0 else 'trending-down', 18) }}{{ 'Ganho' if p.ganho >= 0 else 'Perda' }} de {{ (p.ganho|abs)|brl }}{% if p.ganho_pct is not none %} ({{ ('%.1f'|format(p.ganho_pct|abs))|replace('.', ',') }}%){% endif %}</div>
+    <p class="secundario">sobre {{ p.aportado|brl }} colocados (aportes menos resgates).</p>
+    {% else %}
+    <p class="secundario">Envie o extrato da Clear para comparar com o que você colocou.</p>
+    {% endif %}
+    <p class="campo-ajuda">Caixa {{ p.caixa|brl }} + carteira {{ p.carteira|brl }}{{ ' (a custo: falta a posição da B3)' if p.carteira_a_custo }}.{% if p.caixa_ate %} Caixa pelo extrato até {{ p.caixa_ate|data_br }}{% if provisorios %}, mais as notas de {% for d in provisorios %}{{ d|data_br }}{{ ', ' if not loop.last }}{% endfor %} ainda não liquidadas{% endif %}.{% endif %}</p>
+  </div>
+  {% if p.aportado > 0 %}
+  <div class="inv-decomposicao" role="table" aria-label="O que explica o resultado">
+    {% for rotulo, v in [('Day-trade (bruto)', p.day_trade_bruto), ('Taxas e impostos', p.taxas_impostos), ('Proventos', p.proventos), ('Variação dos ativos', p.variacao_ativos), ('Outros', p.outros)] if v or rotulo != 'Outros' %}
+    <div class="inv-linha" role="row"><span role="cell">{{ rotulo }}</span><span role="cell" class="valor {{ 'entrada' if v > 0 else 'saida' if v < 0 }}">{{ '+ ' if v > 0 }}{{ v|brl }}</span></div>
+    {% endfor %}
+    <div class="inv-linha inv-total" role="row"><span role="cell">Resultado</span><span role="cell" class="valor {{ 'entrada' if p.ganho > 0 else 'saida' if p.ganho < 0 }}">{{ '+ ' if p.ganho > 0 }}{{ p.ganho|brl }}</span></div>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if not resumo.vazio %}
+<section class="painel" aria-label="Resultado mês a mês">
+  <div class="painel-cabecalho"><div class="painel-titulo"><h2>Resultado mês a mês</h2><p class="subtitulo">Barras: o que cada mês rendeu (day-trade depois de taxas e impostos, mais proventos). Linha: o acumulado. A variação dos ativos só entra no patrimônio de hoje.</p></div></div>
+  <div id="inv-grafico" class="grafico grande" role="img" aria-label="Resultado de cada mês e acumulado; os valores estão na tabela Mês a mês" data-meses="{{ grafico }}"></div>
+</section>
+{% endif %}
 
 {% if carteira %}
 <section class="painel" aria-label="Carteira atual">
-  <div class="painel-cabecalho"><div class="painel-titulo"><h2>Carteira atual</h2><p class="subtitulo">{% if not carteira.movimentacao_ate %}Posição de custódia da B3 em {{ carteira.data|data_br }}, a preço de fechamento.{% elif carteira.data %}Posição de custódia da B3 em {{ carteira.data|data_br }} mais a movimentação até {{ carteira.movimentacao_ate|data_br }}. Preço: fechamento da posição ou da liquidação mais recente.{% else %}Montada só pela movimentação da B3, até {{ carteira.movimentacao_ate|data_br }}, a preço da liquidação mais recente. Envie a posição da B3 para conferir.{% endif %}</p></div></div>
+  <div class="painel-cabecalho"><div class="painel-titulo"><h2>Carteira atual</h2><p class="subtitulo">{% if carteira.data %}Posição da B3 de {{ carteira.data|data_br }}{% else %}Sem posição da B3{% endif %}{% if carteira.b3_ate %}, movimentação da B3 até {{ carteira.b3_ate|data_br }}{% endif %}{% if carteira.so_clear %} e notas da Clear que liquidam em {% for d in carteira.so_clear %}{{ d|data_br }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}.</p></div></div>
+  {% if carteira.divergencias %}
+  {% call alerta() %}A Clear e a B3 não batem: {% for d in carteira.divergencias %}{{ d.codigo }} na liquidação de {{ d.data|data_br }} (Clear {{ '%g'|format(d.clear) }}, B3 {{ '%g'|format(d.b3) }}){{ '; ' if not loop.last }}{% endfor %}. Vale a B3; confira se falta alguma nota.{% endcall %}
+  {% elif carteira.b3_ate %}
+  <p class="campo-ajuda">{{ icone("check-circle", 14) }} Notas da Clear e movimentação da B3 conferem até {{ carteira.b3_ate|data_br }}.</p>
+  {% endif %}
   <div class="tabela-rolavel" tabindex="0" role="region" aria-label="Carteira"><table class="tabela-curta">
-    <thead><tr><th>Ativo</th><th class="sec">Tipo</th><th class="valor">Quantidade</th><th class="valor sec">Preço</th><th class="valor">Valor</th></tr></thead>
+    <thead><tr><th>Ativo</th><th class="sec">Tipo</th><th class="valor">Quantidade</th><th class="valor sec">Último preço</th><th class="valor">Valor</th></tr></thead>
     <tbody>{% for a in carteira.ativos %}
       <tr><td class="desc"><strong>{{ a.codigo }}</strong><span class="mob-info">{{ a.produto }}</span></td>
         <td class="sec">{{ {'Acoes': 'Ações'}.get(a.classe, a.classe) }}</td><td class="valor">{{ '%g'|format(a.quantidade) }}</td>
         <td class="valor sec">{{ a.preco_centavos|brl }}</td><td class="valor">{{ a.valor_centavos|brl }}</td></tr>
     {% endfor %}</tbody>
-    <tfoot><tr><th colspan="4">{{ 'Total a mercado' if not carteira.movimentacao_ate else 'Total (último preço conhecido)' }}</th><th class="valor">{{ carteira.total_centavos|brl }}</th></tr></tfoot>
+    <tfoot><tr><th colspan="4">Total</th><th class="valor">{{ carteira.total_centavos|brl }}</th></tr></tfoot>
   </table></div>
-  {% if resumo.meses %}
-  <p class="secundario">Aplicado em ativos, a custo, pelo extrato: {{ resumo.meses[-1].aplicado_acum|brl }}. Operações ainda não liquidadas podem não aparecer na posição da B3; a diferença entre os dois valores também inclui ganhos e perdas.</p>
-  {% endif %}
+  <p class="campo-ajuda">Último preço conhecido: o fechamento da posição da B3 ou o preço das notas e liquidações mais recentes. O app não busca cotação na internet.</p>
 </section>
 {% endif %}
 
-{% if resumo.vazio %}
-{{ estado_vazio("Nenhum extrato importado ainda. Envie o extrato da Clear acima.", "trending-up") }}
-{% else %}
-<section class="grade-kpi" aria-label="Resumo de {{ mes[5:7] }}/{{ mes[:4] }}">
-  <div class="kpi kpi-destaque"><div class="rotulo">Saldo em caixa na corretora</div>
-    <div class="valor numero">{{ resumo.saldo_caixa|brl }}</div>
-    <span class="kpi-variacao">até {{ resumo.ultima_data|data_br }}</span></div>
-  <div class="kpi"><div class="rotulo">Aportado no mês</div>
-    <div class="valor numero">{{ atual.aportes_liquidos|brl }}</div>
-    <span class="kpi-variacao">total aportado: {{ atual.aportes_liquidos_acum|brl }}</span></div>
-  <div class="kpi"><div class="rotulo">Day-trade líquido no mês</div>
-    <div class="valor numero {{ 'entrada' if atual.day_trade_liquido > 0 else 'saida' if atual.day_trade_liquido < 0 }}">{{ atual.day_trade_liquido|brl }}</div>
-    <span class="kpi-variacao">bruto {{ atual.day_trade_bruto|brl }} · custos {{ atual.custos|brl }}</span></div>
-  <div class="kpi"><div class="rotulo">Proventos no mês</div>
-    <div class="valor numero entrada">{{ atual.proventos|brl }}</div>
-    <span class="kpi-variacao">aplicado em ativos (a custo): {{ atual.aplicado_acum|brl }}</span></div>
-</section>
+{% if resumo.vazio and not carteira %}
+{{ estado_vazio("Nenhum extrato importado ainda. Envie o extrato da Clear em Importar arquivos, abaixo.", "trending-up") }}
+{% endif %}
 
-<section class="painel" aria-label="Taxas e impostos">
-  <div class="painel-cabecalho"><div class="painel-titulo"><h2>Taxas e impostos</h2><p class="subtitulo">O que as operações custaram: IRRF (imposto retido no day-trade) e taxas (corretagem, emolumentos e demais custos das notas). O IRRF é adiantamento do imposto de renda do day-trade; a DARF do mês é calculada à parte.</p></div></div>
+{% if diario.dias %}
+<section class="painel" aria-label="Day-trade dia a dia">
+  <div class="painel-cabecalho"><div class="painel-titulo"><h2>Day-trade, dia a dia</h2><p class="subtitulo">Resultado líquido de cada dia operado (depois de IRRF e custos). Verde ganhou, vermelho perdeu, mais forte quanto maior o valor.</p></div></div>
+  <div class="grade-kpi" aria-label="Estatísticas do day-trade">
+    <div class="kpi"><div class="rotulo">Dias operados</div>
+      <div class="valor numero">{{ diario.dias|length }}</div>
+      <span class="kpi-variacao">{{ diario.positivos }} no verde · {{ diario.negativos }} no vermelho</span></div>
+    <div class="kpi"><div class="rotulo">Taxa de acerto</div>
+      <div class="valor numero">{{ diario.taxa_acerto ~ '%' if diario.taxa_acerto is not none else '-' }}</div>
+      <span class="kpi-variacao">resultado acumulado {{ diario.total_centavos|brl }}</span></div>
+    <div class="kpi"><div class="rotulo">Melhor dia</div>
+      <div class="valor numero {{ 'entrada' if diario.melhor.liquido_centavos > 0 }}">{{ diario.melhor.liquido_centavos|brl }}</div>
+      <span class="kpi-variacao">{{ diario.melhor.data|data_br }}</span></div>
+    <div class="kpi"><div class="rotulo">Pior dia</div>
+      <div class="valor numero {{ 'saida' if diario.pior.liquido_centavos < 0 }}">{{ diario.pior.liquido_centavos|brl }}</div>
+      <span class="kpi-variacao">{{ diario.pior.data|data_br }}</span></div>
+  </div>
+  <div id="inv-calendario" class="grafico" role="img" aria-label="Calendário do resultado diário do day-trade; os valores de cada dia estão na tabela de lançamentos" data-dias="{{ dias_json }}"></div>
+</section>
+{% endif %}
+
+{% if not resumo.vazio %}
+<details class="painel painel-recolhivel">
+  <summary><span class="resumo-icone">{{ icone("receipt", 18) }}</span>Taxas e impostos<span class="resumo-seta">{{ icone("chevron-down", 18) }}</span></summary>
+<div aria-label="Taxas e impostos">
+  <p class="subtitulo">O que as operações custaram: IRRF (imposto retido no day-trade) e taxas (corretagem, emolumentos e demais custos das notas). O IRRF é adiantamento do imposto de renda do day-trade; a DARF do mês é calculada à parte.</p>
   <div class="grade-kpi" aria-label="Taxas e impostos de {{ mes[5:7] }}/{{ mes[:4] }}">
     <div class="kpi kpi-destaque"><div class="rotulo">Total no mês</div>
       <div class="valor numero {{ 'saida' if atual.custos < 0 }}">{{ atual.custos|brl }}</div>
@@ -111,33 +126,12 @@
         <td class="valor sec">{{ m.day_trade_bruto|brl }}</td></tr>
     {% endfor %}</tbody>
   </table></div>
-</section>
+</div>
+</details>
 
-{% if diario.dias %}
-<section class="painel" aria-label="Day-trade dia a dia">
-  <div class="painel-cabecalho"><div class="painel-titulo"><h2>Day-trade, dia a dia</h2><p class="subtitulo">Resultado líquido de cada dia operado (depois de IRRF e custos). Verde ganhou, vermelho perdeu, mais forte quanto maior o valor.</p></div></div>
-  <div class="grade-kpi" aria-label="Estatísticas do day-trade">
-    <div class="kpi"><div class="rotulo">Dias operados</div>
-      <div class="valor numero">{{ diario.dias|length }}</div>
-      <span class="kpi-variacao">{{ diario.positivos }} no verde · {{ diario.negativos }} no vermelho</span></div>
-    <div class="kpi"><div class="rotulo">Taxa de acerto</div>
-      <div class="valor numero">{{ diario.taxa_acerto ~ '%' if diario.taxa_acerto is not none else '-' }}</div>
-      <span class="kpi-variacao">resultado acumulado {{ diario.total_centavos|brl }}</span></div>
-    <div class="kpi"><div class="rotulo">Melhor dia</div>
-      <div class="valor numero {{ 'entrada' if diario.melhor.liquido_centavos > 0 }}">{{ diario.melhor.liquido_centavos|brl }}</div>
-      <span class="kpi-variacao">{{ diario.melhor.data|data_br }}</span></div>
-    <div class="kpi"><div class="rotulo">Pior dia</div>
-      <div class="valor numero {{ 'saida' if diario.pior.liquido_centavos < 0 }}">{{ diario.pior.liquido_centavos|brl }}</div>
-      <span class="kpi-variacao">{{ diario.pior.data|data_br }}</span></div>
-  </div>
-  <div id="inv-calendario" class="grafico" role="img" aria-label="Calendário do resultado diário do day-trade; os valores de cada dia estão na tabela de lançamentos" data-dias="{{ dias_json }}"></div>
-</section>
-{% endif %}
-
-<section class="painel" aria-label="Evolução mês a mês">
-  <div class="painel-cabecalho"><div class="painel-titulo"><h2>Evolução mês a mês</h2><p class="subtitulo">Valores a custo (soma das notas de bolsa), não a preço de mercado.</p></div></div>
-  <div id="inv-grafico" class="grafico grande" role="img" aria-label="Aportes acumulados, aplicado em ativos e resultado acumulado por mês" data-meses="{{ grafico }}"></div>
-  <div class="tabela-rolavel" tabindex="0" role="region" aria-label="Tabela mensal"><table class="tabela-curta">
+<details class="painel painel-recolhivel">
+  <summary><span class="resumo-icone">{{ icone("calendar-clock", 18) }}</span>Mês a mês<span class="resumo-seta">{{ icone("chevron-down", 18) }}</span></summary>
+<div class="tabela-rolavel" tabindex="0" role="region" aria-label="Tabela mensal"><table class="tabela-curta">
     <thead><tr><th>Mês</th><th class="valor">Aportes</th><th class="valor">Day-trade líq.</th><th class="valor sec">Proventos</th><th class="valor sec">Aplicado (acum.)</th><th class="valor">Resultado (acum.)</th><th class="valor">Caixa</th></tr></thead>
     <tbody>{% for m in resumo.meses|reverse %}
       <tr><td>{{ m.mes[5:7] }}/{{ m.mes[:4] }}</td><td class="valor">{{ m.aportes_liquidos|brl }}</td>
@@ -147,6 +141,39 @@
         <td class="valor">{{ m.saldo_caixa|brl }}</td></tr>
     {% endfor %}</tbody>
   </table></div>
-</section>
+</details>
 {% endif %}
+
+<details class="painel painel-recolhivel">
+  <summary><span class="resumo-icone">{{ icone("file-text", 18) }}</span>Notas de negociação da Clear{% if mes %} · {{ mes[5:7] }}/{{ mes[:4] }}{% endif %}<span class="resumo-seta">{{ icone("chevron-down", 18) }}</span></summary>
+<div aria-label="Notas de negociação">
+  <p class="subtitulo">O agente busca as notas no Gmail e as importa sozinho. Para abrir os PDFs ele usa a senha abaixo, guardada cifrada (nunca exibida nem enviada ao Claude). {{ 'Senha cadastrada.' if senha_notas else 'Nenhuma senha cadastrada ainda.' }}</p>
+  <form method="post" action="/investimentos/senha-notas" autocomplete="off">
+    <div class="grade-form"><div class="campo"><label for="inv-senha-notas">Senha dos PDFs das notas</label>
+      <input id="inv-senha-notas" name="senha" type="password" maxlength="64" autocomplete="off" required></div></div>
+    <div class="acoes-form"><button type="submit" class="secundario">{{ icone("check", 16) }}Guardar senha</button></div>
+  </form>
+  {% if notas %}
+  <div class="tabela-rolavel" tabindex="0" role="region" aria-label="Notas importadas"><table class="tabela-curta">
+    <thead><tr><th>Pregão</th><th>Nota</th><th class="valor">Negócios</th><th class="valor">Ajuste</th><th class="valor">Custos</th><th class="valor">IRRF</th><th class="valor">Líquido</th></tr></thead>
+    <tbody>{% for n in notas %}
+      <tr><td class="data-linha">{{ n.data|data_br }}</td><td>{{ n.numero }}</td><td class="valor">{{ n.negocios }}</td>
+        <td class="valor">{{ n.ajuste_day_trade_centavos|brl }}</td><td class="valor">{{ n.custos_centavos|brl }}</td><td class="valor">{{ n.irrf_centavos|brl }}</td>
+        <td class="valor {{ 'entrada' if n.liquido_centavos > 0 else 'saida' }}">{{ n.liquido_centavos|brl }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <p class="campo-ajuda">{{ icone("info", 14) }} O extrato chega 1 dia útil depois: enquanto o dia não aparece nele, o day-trade vem da nota; quando o extrato cobre o dia, a nota deixa de contar (nunca soma duas vezes).</p>
+  {% endif %}
+</div>
+</details>
+
+<details class="painel painel-recolhivel"{% if erro or (resumo.vazio and not carteira) %} open{% endif %}>
+  <summary><span class="resumo-icone">{{ icone("upload", 18) }}</span>Importar arquivos<span class="resumo-seta">{{ icone("chevron-down", 18) }}</span></summary>
+<form method="post" action="/investimentos/importar" enctype="multipart/form-data" data-carregando>
+  <p class="subtitulo">Planilha .xlsx: o extrato da conta Clear, a posição de custódia da B3 (posicao-….xlsx) ou a movimentação da B3 (movimentacao-….xlsx), até 5 MB. O app reconhece sozinho. Reenviar o extrato ou a movimentação não duplica nada; reenviar a posição do mesmo dia a substitui.</p>
+  <div class="grade-form"><div class="campo"><label for="inv-arquivo">Arquivo (.xlsx)</label>
+    <input id="inv-arquivo" name="arquivo" type="file" accept=".xlsx" required></div></div>
+  <div class="acoes-form"><button type="submit">{{ icone("upload", 16) }}Importar<span class="spinner" aria-hidden="true"></span></button></div>
+</form>
+</details>
 {% endblock %}
