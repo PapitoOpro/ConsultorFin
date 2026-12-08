@@ -23,7 +23,7 @@ Padrão: vale sempre que o usuário perguntar ou pedir algo sobre as próprias f
 - Holerites: `holerites [--ano AAAA] [--item TERMO]` e `holerites ver ID` (somente leitura). Holerite em PDF só se importa pelo painel (Importar → Holerite): o PDF nunca passa pelo Claude e o `importar` do consultor recusa `.pdf`.
 - `resumo`, `vencimentos` e `projecao` também criam, uma única vez, os lançamentos estimados das contas fixas do período. Mencione isso só se o usuário perguntar.
 - Relatórios com gráfico são pedidos ao consultor (skill `relatorio`) e abrem em nova aba.
-- Investimentos (corretora Clear): `investimentos [--mes AAAA-MM]` (somente leitura; aplicado a custo, mais `carteira` da posição B3 atualizada pela movimentação B3 (`movimentacao_ate`); separado das finanças pessoais). O extrato, a posição e a movimentação .xlsx só se importam pelo painel (Importar → Investimentos).
+- Investimentos (corretora Clear): `investimentos [--mes AAAA-MM]` (somente leitura; aplicado a custo, mais `carteira` da posição B3 + movimentação B3 + notas da Clear (`b3_ate`, `divergencias`) e `patrimonio` (caixa + carteira contra o aportado, `ganho`, `ganho_pct` e decomposição); separado das finanças pessoais). O extrato, a posição e a movimentação .xlsx só se importam pelo painel (Importar → Investimentos).
 - Skills disponíveis: saldo, holerite, investimentos, vencimentos, projecao, gastos, importar, categorizar, painel, faturas-gmail, relatorio.
 
 ## Segurança

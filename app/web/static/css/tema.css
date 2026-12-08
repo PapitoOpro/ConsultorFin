@@ -965,3 +965,24 @@ th[aria-sort="descending"] .relatorio-ordenar::after { content: " ▼"; }
   .dashboard .kpi-contas .numero { font-size: 12px; white-space: nowrap; }
   .cheque-valor .numero { white-space: nowrap; }
 }
+
+/* Investimentos: patrimônio no topo e o que explica o resultado */
+.inv-hero { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 32px; align-items: center; }
+.inv-hero-principal { display: flex; flex-direction: column; gap: 6px; }
+.inv-hero-principal p { margin: 0; }
+.inv-hero-valor { font-size: 40px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.inv-hero-ganho { display: inline-flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 600; }
+.inv-hero-ganho.entrada { color: var(--entrada); }
+.inv-hero-ganho.saida { color: var(--saida); }
+.inv-decomposicao { display: flex; flex-direction: column; border-left: 1px solid var(--borda); padding-left: 24px; }
+.inv-linha { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--borda); color: var(--texto-secundario); }
+.inv-linha .valor { font-family: var(--fonte-dados); text-align: right; color: var(--texto); }
+.inv-linha .valor.entrada { color: var(--entrada); }
+.inv-linha .valor.saida { color: var(--saida); }
+.inv-linha.inv-total { border-bottom: 0; color: var(--texto); font-weight: 600; }
+details.painel-recolhivel > summary + * { margin-top: 12px; }
+@media (max-width: 900px) {
+  .inv-hero { grid-template-columns: 1fr; gap: 16px; }
+  .inv-decomposicao { border-left: 0; padding-left: 0; border-top: 1px solid var(--borda); }
+  .inv-hero-valor { font-size: 32px; }
+}

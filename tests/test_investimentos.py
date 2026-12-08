@@ -166,7 +166,8 @@ def test_tela_vazia_e_importacao_pela_web(cliente: TestClient) -> None:
     assert r.status_code == 200 and "Nenhum extrato importado" in r.text
     r = _enviar(cliente, xlsx())
     assert r.status_code == 200
-    assert "Extrato importado" in r.text and "Day-trade líquido" in r.text
+    assert "Extrato importado" in r.text and "Patrimônio na corretora" in r.text
+    assert "Resultado mês a mês" in r.text and "Variação dos ativos" in r.text
     assert "a custo" in r.text and "Taxas e impostos" in r.text
     assert "AJUSTE DAY-TRADE" not in r.text  # lançamentos ficam em tela própria
     assert "NOME INVENTADO" not in r.text
@@ -287,7 +288,8 @@ def test_web_importa_posicao_e_mostra_carteira(cliente: TestClient) -> None:
     assert r.status_code == 200 and "Posição de 19/11/2026 importada" in r.text
     assert "Carteira atual" in r.text and "ACME3" in r.text and "R$ 212,85" in r.text
     _enviar(cliente, xlsx())
-    assert "Aplicado em ativos, a custo" in cliente.get("/investimentos").text
+    t = cliente.get("/investimentos").text
+    assert "Patrimônio na corretora" in t and "Variação dos ativos" in t and "(a custo" not in t
 
 
 def test_web_arquivo_xlsx_desconhecido(cliente: TestClient) -> None:
@@ -312,6 +314,7 @@ def test_consultor_traz_carteira(db: Path, capsys: pytest.CaptureFixture[str]) -
     assert cli.main(["investimentos", "--db", str(db), "--hoje", "2026-11-19"]) == 0
     r = json.loads(capsys.readouterr().out)
     assert r["sem_extrato"] is True and r["carteira"]["total_centavos"] == 21285
+    assert r["patrimonio"]["patrimonio_centavos"] == 21285 and r["patrimonio"]["ganho_pct"] is None
     assert r["carteira"]["ativos"][0]["codigo"] == "IDXX11"
 
 
@@ -432,12 +435,12 @@ def test_carteira_soma_movimentacao_a_partir_do_dia_da_posicao(con: Any) -> None
     dom.importar_posicao(con, ler_posicao_b3(xlsx_b3(), "posicao-2026-11-19-1.xlsx"), datetime(2026, 11, 19))
     dom.importar_movimentacao(con, ler_movimentacao_b3(xlsx_mov()), datetime(2026, 12, 7))
     c = dom.carteira_atual(con)
-    assert c is not None and c.data == "2026-11-19" and c.movimentacao_ate == "2026-12-02"
+    assert c is not None and c.data == "2026-11-19" and c.b3_ate == "2026-12-02"
     # ACME3: 3 + 17 (19/11) + 5 - 25 = 0 sai da carteira; o rendimento de 16/11 é anterior à posição
     assert [(a["codigo"], a["quantidade"], a["preco_centavos"], a["valor_centavos"]) for a in c.ativos] == [
         ("IDXX11", 5.0, 5000, 25000), ("NOVO11", 4.0, 700, 2800)]
     assert c.ativos[0]["classe"] == "ETF" and c.ativos[1]["classe"] == ""
-    assert dom.carteira_json(c)["movimentacao_ate"] == "2026-12-02"
+    assert dom.carteira_json(c)["b3_ate"] == "2026-12-02" and c.confere and c.so_clear == []
 
 
 def test_carteira_so_com_movimentacao(con: Any) -> None:
@@ -453,7 +456,99 @@ def test_web_importa_movimentacao(cliente: TestClient) -> None:
     r = _enviar(cliente, xlsx_mov(), "movimentacao-2026-12-07-10-00-00.xlsx")
     assert r.status_code == 200 and "Movimentação da B3 de 16/11/2026 a 02/12/2026 importada" in r.text
     assert "7 movimentos novos" in r.text and "2 de contratos futuros ignorados" in r.text
-    assert "mais a movimentação até 02/12/2026" in r.text and "NOVO11" in r.text
+    assert "movimentação da B3 até 02/12/2026" in r.text and "NOVO11" in r.text
     assert "Guardados, mas sem mudar a carteira: Atualização" in r.text
     r = _enviar(cliente, xlsx_mov(), "movimentacao-2026-12-07-10-00-00.xlsx")
     assert "0 movimentos novos" in r.text
+
+
+from app.dominio import notas_negociacao as dom_notas  # noqa: E402
+from app.importacao.nota_negociacao import Negocio, NotaLida, interpretar_texto  # noqa: E402
+
+
+def nota_acoes(numero: str, pregao: str, liquidacao: str,
+               negocios: list[tuple[str, str, int, int]]) -> NotaLida:
+    """negocios: (lado, codigo, quantidade, preco_centavos)."""
+    ns = [Negocio(l, c, "", q, p, "VISTA", (q * p) * (1 if l == "V" else -1), 0) for l, c, q, p in negocios]
+    oper = sum(n.valor_centavos for n in ns)
+    return NotaLida(numero=numero, data=pregao, negocios=ns, tipo="bovespa", operacoes_centavos=oper,
+                    liquido_centavos=oper - 10, custos_centavos=-10, data_liquidacao=liquidacao)
+
+
+def _base_b3(con: Any) -> None:
+    dom.importar_posicao(con, ler_posicao_b3(xlsx_b3(), "posicao-2026-11-19-1.xlsx"), datetime(2026, 11, 19))
+    dom.importar_movimentacao(con, ler_movimentacao_b3(xlsx_mov()), datetime(2026, 12, 7))
+
+
+def test_notas_da_clear_entram_depois_da_b3(con: Any) -> None:
+    _base_b3(con)
+    dom_notas.importar_nota(con, nota_acoes("9", "2026-12-04", "2026-12-08",
+                                            [("C", "ACME3", 10, 1200), ("C", "IDXX11", 1, 5200)]),
+                            datetime(2026, 12, 4))
+    c = dom.carteira_atual(con)
+    assert c is not None and c.so_clear == ["2026-12-08"] and c.confere
+    q = {a["codigo"]: (a["quantidade"], a["preco_centavos"], a["valor_centavos"]) for a in c.ativos}
+    assert q == {"IDXX11": (6.0, 5200, 31200), "ACME3": (10.0, 1200, 12000), "NOVO11": (4.0, 700, 2800)}
+
+
+def test_nota_que_nao_bate_com_a_b3_vira_aviso_e_vale_a_b3(con: Any) -> None:
+    _base_b3(con)
+    dom_notas.importar_nota(con, nota_acoes("8", "2026-11-27", "2026-12-01", [("V", "ACME3", 20, 1000)]),
+                            datetime(2026, 11, 27))
+    c = dom.carteira_atual(con)
+    assert c is not None and not c.confere
+    assert c.divergencias == [dom.Divergencia("2026-12-01", "ACME3", -20.0, -25.0)]
+    assert "ACME3" not in {a["codigo"] for a in c.ativos}  # B3: 3 + 17 + 5 - 25 = 0
+
+
+def test_nota_que_bate_com_a_b3_confere(cliente: TestClient, db: Path) -> None:
+    con = conectar(db)
+    try:
+        _base_b3(con)
+        dom_notas.importar_nota(con, nota_acoes("8", "2026-11-27", "2026-12-01", [("V", "ACME3", 25, 1000)]),
+                                datetime(2026, 11, 27))
+        con.commit()
+    finally:
+        con.close()
+    t = cliente.get("/investimentos").text
+    assert "Notas da Clear e movimentação da B3 conferem até 02/12/2026" in t and "não batem" not in t
+
+
+def test_patrimonio_contra_o_que_foi_colocado(con: Any) -> None:
+    dom.importar_extrato(con, ler_extrato_clear(xlsx()), "e.xlsx", datetime(2026, 11, 20))
+    sem_posicao = dom.patrimonio(con, None)
+    assert sem_posicao is not None and sem_posicao.carteira_a_custo and sem_posicao.variacao_ativos == 0
+    assert sem_posicao.aportado == 10000 and sem_posicao.caixa == int(round(LINHAS[0][4] * 100))
+    dom.importar_posicao(con, ler_posicao_b3(xlsx_b3(), "posicao-2026-11-19-1.xlsx"), datetime(2026, 11, 19))
+    dom_notas.importar_nota(con, nota_acoes("7", "2026-11-25", "2026-11-27", [("C", "IDXX11", 1, 5000)]),
+                            datetime(2026, 11, 25))
+    p = dom.patrimonio(con, dom.carteira_atual(con))
+    assert p is not None and not p.carteira_a_custo
+    assert p.caixa == sem_posicao.caixa - 5010  # a nota ainda não liquidada já sai do caixa
+    assert p.carteira == 3945 + 4 * 5000 and p.total == p.caixa + p.carteira
+    assert p.ganho == p.day_trade_bruto + p.taxas_impostos + p.proventos + p.outros + p.variacao_ativos
+    assert p.ganho_pct == round(100 * p.ganho / 10000, 1)
+
+
+def test_ticker_fracionario_da_nota_conta_como_o_ativo() -> None:
+    from tests.test_nota_negociacao import TEXTO_BOV
+    n = interpretar_texto(TEXTO_BOV.replace("XXXX11 CI", "ACME3F ON"))
+    assert n.negocios[0].mercadoria == "ACME3"
+
+
+def test_nota_sem_codigo_e_traduzida_pela_b3_e_pelo_nome(con: Any) -> None:
+    _base_b3(con)
+    # 19/11: a B3 liquidou ACME3 +17; a nota da Clear só traz o nome de pregão com marcas
+    dom_notas.importar_nota(con, nota_acoes("5", "2026-11-17", "2026-11-19",
+                                            [("C", "ACME PN EJ N1 @", 7, 1300), ("C", "ACME PN N1 @#", 10, 1300)]),
+                            datetime(2026, 11, 17))
+    # depois da B3: mesmo nome (aprendido pela quantidade) e um ETF reconhecido pelo nome e classe
+    dom_notas.importar_nota(con, nota_acoes("6", "2026-12-04", "2026-12-08",
+                                            [("C", "ACME PN N1 @", 10, 1340), ("C", "INDICE CI ER @", 1, 5800),
+                                             ("C", "OUTRA ON D", 5, 1000), ("V", "OUTRA ON D#", 5, 1010)]),
+                            datetime(2026, 12, 4))
+    assert dom.nome_da_nota("ACME PN EJ N1 @") == "ACME PN N1" and dom.nome_da_nota("ACME3") == "ACME3"
+    c = dom.carteira_atual(con)
+    assert c is not None and c.confere and c.so_clear == ["2026-12-08"]
+    q = {a["codigo"]: (a["quantidade"], a["preco_centavos"]) for a in c.ativos}
+    assert q == {"ACME3": (10.0, 1340), "IDXX11": (6.0, 5800), "NOVO11": (4.0, 700)}

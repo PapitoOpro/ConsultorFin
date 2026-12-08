@@ -40,3 +40,13 @@ def listar(con: sqlite3.Connection, de: str | None = None, ate: str | None = Non
     sql += " ORDER BY n.data DESC, n.id DESC LIMIT ?"
     params.append(limite)
     return con.execute(sql, params).fetchall()
+
+
+def negocios_bovespa(con: sqlite3.Connection, liquidacao_desde: str | None) -> list[sqlite3.Row]:
+    """Negócios das notas de ações com liquidação a partir de `liquidacao_desde` (todas, se None), em
+    ordem de pregão. Colunas: pregao, liquidacao, lado, codigo, quantidade, preco_centavos."""
+    return con.execute(
+        "SELECT n.data AS pregao, n.data_liquidacao AS liquidacao, g.lado, g.mercadoria AS codigo,"
+        " g.quantidade, g.preco_centavos FROM inv_notas_negocios g JOIN inv_notas n ON n.id = g.nota_id"
+        " WHERE n.tipo = 'bovespa' AND n.data_liquidacao IS NOT NULL AND n.data_liquidacao >= ?"
+        " ORDER BY n.data, n.id, g.ordem", (liquidacao_desde or "",)).fetchall()

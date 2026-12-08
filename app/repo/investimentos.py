@@ -105,3 +105,16 @@ def classe_conhecida(con: sqlite3.Connection, codigo: str) -> str | None:
     r = con.execute("SELECT classe FROM inv_posicoes WHERE codigo = ? ORDER BY data DESC LIMIT 1",
                     (codigo,)).fetchone()
     return None if r is None else str(r["classe"])
+
+
+def ultima_data_movimentacao(con: sqlite3.Connection) -> str | None:
+    """Até quando a movimentação da B3 importada vai (maior data gravada)."""
+    r = con.execute("SELECT MAX(data) FROM inv_movimentacoes").fetchone()
+    return None if r is None or r[0] is None else str(r[0])
+
+
+def produtos_conhecidos(con: sqlite3.Connection) -> dict[str, str]:
+    """Código → nome do produto, de todas as movimentações e posições da B3."""
+    linhas = con.execute("SELECT codigo, produto FROM inv_posicoes UNION SELECT codigo, produto"
+                         " FROM inv_movimentacoes").fetchall()
+    return {str(l["codigo"]): str(l["produto"]) for l in linhas}

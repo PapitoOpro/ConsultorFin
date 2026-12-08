@@ -28,26 +28,30 @@
 
   function dataBr(iso) { return iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4); }
 
-  /* ---- evolução mês a mês ---- */
+  /* ---- resultado mês a mês: barra verde ganhou, vermelha perdeu; linha = acumulado ---- */
   var elMeses = document.getElementById("inv-grafico");
   if (elMeses) {
     var meses = dados(elMeses, "data-meses");
     if (meses.length) {
-      var serie = function (nome, campo, cor) {
-        return { name: nome, type: "line", showSymbol: meses.length < 3, smooth: false,
-                 lineStyle: { color: cor, width: 2 }, itemStyle: { color: cor },
-                 data: meses.map(function (m) { return m[campo + "_centavos"]; }) };
-      };
       criar(elMeses, {
         tooltip: T.tooltip(C, { trigger: "axis", valueFormatter: T.moeda, formatter: undefined }),
-        legend: { textStyle: { color: C.sec }, top: 0 },
+        legend: { textStyle: { color: C.sec }, top: 0, data: ["Resultado do mês", "Acumulado"] },
         xAxis: { type: "category", data: meses.map(function (m) { return m.mes.slice(5) + "/" + m.mes.slice(0, 4); }),
-                 axisLabel: { color: C.sec } },
+                 axisLabel: { color: C.sec }, axisTick: { show: false } },
         yAxis: { type: "value", axisLabel: { color: C.sec, formatter: function (v) { return T.moeda(v); } },
                  splitLine: { lineStyle: { color: C.borda } } },
-        series: [serie("Aportes acumulados", "aportes_liquidos_acum", C.cinza3),
-                 serie("Aplicado em ativos (custo)", "aplicado_acum", C.info),
-                 serie("Resultado acumulado", "resultado_acum", C.primaria)]
+        series: [
+          { name: "Resultado do mês", type: "bar", barMaxWidth: 36,
+            itemStyle: { color: C.primaria, borderRadius: [4, 4, 0, 0] },
+            data: meses.map(function (m) {
+              var v = m.resultado_mes_centavos;
+              return { value: v, itemStyle: { color: v < 0 ? C.saida : C.primaria,
+                                              borderRadius: v < 0 ? [0, 0, 4, 4] : [4, 4, 0, 0] } };
+            }) },
+          { name: "Acumulado", type: "line", showSymbol: true, symbolSize: 6, smooth: false,
+            lineStyle: { color: C.cinza3, width: 2 }, itemStyle: { color: C.cinza3 },
+            data: meses.map(function (m) { return m.resultado_acum_centavos; }) }
+        ]
       });
     }
   }
