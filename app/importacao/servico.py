@@ -59,6 +59,7 @@ class ResumoImportacao:
     novos: int
     ignorados: int
     erros: list[ErroLeitura] = field(default_factory=list)
+    faturas_casadas: list[int] = field(default_factory=list)
 
 
 def _padroes_fatura(con: Any) -> list[str]:
@@ -239,8 +240,8 @@ def importar(con: Any, conta_id: int, nome_arquivo: str, conteudo: bytes,
         importacoes.finalizar(con, imp_id, min(datas, default=None), max(datas, default=None),
                               len(leitura.linhas), novos, ignorados)
     from app.dominio.faturas_pagamento import casar_automaticamente
-    casar_automaticamente(con)
-    return ResumoImportacao(imp_id, len(leitura.linhas), novos, ignorados, leitura.erros)
+    casadas = casar_automaticamente(con)
+    return ResumoImportacao(imp_id, len(leitura.linhas), novos, ignorados, leitura.erros, casadas)
 
 
 class ImportacaoNaoEncontrada(ValueError):

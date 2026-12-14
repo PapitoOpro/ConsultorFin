@@ -133,11 +133,11 @@ def confirmar_pagamento(con: Any, fatura_id: int, lancamento_id: int) -> None:
         repo.marcar_pagamento(con, fatura_id, lancamento_id)
 
 
-def casar_automaticamente(con: Any) -> int:
+def casar_automaticamente(con: Any) -> list[int]:
     """Casa fatura e pagamento do banco quando a ligação é inequívoca: exatamente uma saída livre
     com o total da fatura no vencimento ± 7 dias e nenhuma outra fatura disputando essa saída.
-    Devolve quantas faturas foram casadas; ambíguas ficam para o usuário (Casar pagamento)."""
-    casadas = 0
+    Devolve os ids das faturas casadas, pelo vencimento; ambíguas ficam para o usuário."""
+    casadas: list[int] = []
     for fat in repo.a_pagar(con):
         props = propor_pagamentos(con, int(fat["id"]), parciais=False)
         if len(props) != 1:
@@ -160,7 +160,7 @@ def casar_automaticamente(con: Any) -> int:
             confirmar_pagamento(con, int(fat["id"]), props[0].lancamento_id)
         except PagamentoInvalido:
             continue
-        casadas += 1
+        casadas.append(int(fat["id"]))
     return casadas
 
 

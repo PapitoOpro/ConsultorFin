@@ -131,16 +131,16 @@ def test_casar_automaticamente_so_com_candidata_unica(con: sqlite3.Connection) -
     cc, _, fid = _setup(con)
     _pagto(con, cc, "2026-10-09")
     _pagto(con, cc, "2026-10-10")
-    assert pag.casar_automaticamente(con) == 0  # ambíguo: o usuário escolhe
+    assert pag.casar_automaticamente(con) == []  # ambíguo: o usuário escolhe
     assert repo_faturas.obter(con, fid)["pagamento_lancamento_id"] is None
 
 
 def test_casar_automaticamente_casa_candidata_unica(con: sqlite3.Connection) -> None:
     cc, _, fid = _setup(con)
     lid = _pagto(con, cc, "2026-10-09", tipo="saida")
-    assert pag.casar_automaticamente(con) == 1
+    assert pag.casar_automaticamente(con) == [fid]
     assert repo_faturas.obter(con, fid)["pagamento_lancamento_id"] == lid
-    assert pag.casar_automaticamente(con) == 0  # idempotente
+    assert pag.casar_automaticamente(con) == []  # idempotente
 
 
 def test_pagamento_parcial_e_proposto_so_sem_exato_e_confirmavel(con: sqlite3.Connection) -> None:
@@ -149,5 +149,20 @@ def test_pagamento_parcial_e_proposto_so_sem_exato_e_confirmavel(con: sqlite3.Co
     assert pag.propor_pagamentos(con, fatura_id, parciais=False) == []
     props = pag.propor_pagamentos(con, fatura_id)
     assert [(p.lancamento_id, p.parcial) for p in props] == [(parcial, True)]
-    assert pag.casar_automaticamente(con) == 0
+    assert pag.casar_automaticamente(con) == []
     pag.confirmar_pagamento(con, fatura_id, parcial)
+
+
+def test_importar_extrato_informa_faturas_casadas(con: sqlite3.Connection) -> None:
+    from app.importacao.base import LinhaImportada, ResultadoLeitura
+    from app.importacao.servico import importar
+
+    class _Parser:
+        def ler(self, conteudo: bytes) -> ResultadoLeitura:
+            return ResultadoLeitura(linhas=[
+                LinhaImportada("2026-10-09", "PAGAMENTO DE FATURA", -30000),
+                LinhaImportada("2026-10-09", "PIX INVENTADO", -500)])
+
+    cc, _, fid = _setup(con)
+    resumo = importar(con, cc, "e.csv", b"e", _Parser(), HOJE)  # type: ignore[arg-type]
+    assert resumo.faturas_casadas == [fid]
