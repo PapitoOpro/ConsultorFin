@@ -1,0 +1,16 @@
+[Unit]
+Description=ConsultorFin: retrato da carteira Hyperliquid (coletor somente leitura)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+# Coletor à parte (hyperliquid-screener): só o endereço público, nunca a chave privada.
+# O ConsultorFin apenas lê o arquivo gravado aqui.
+WorkingDirectory=/home/ubuntu/hyperliquid
+ExecStart=/home/ubuntu/hyperliquid/.venv/bin/python carteira.py --json /home/ubuntu/consultorfin/data/hyperliquid/carteira.json
+NoNewPrivileges=true
+PrivateTmp=true
+MemoryMax=200M
+TimeoutStartSec=300

@@ -8,7 +8,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse
 
+from app import config
 from app.dominio import cofre_senhas
+from app.dominio import cripto as dom_cripto
 from app.dominio import investimentos as dom
 from app.dominio import notas_negociacao as dom_notas
 from app.importacao.b3_movimentacao import (
@@ -98,6 +100,25 @@ def lancamentos(request: Request, con: Any = Depends(get_con)) -> HTMLResponse:
     except Exception as exc:  # noqa: BLE001
         log.error("event=investimentos_lancamentos_falhou erro=%s", type(exc).__name__)
         return _erro_carregar(request, "lancamentos.html", "lancamentos")
+
+
+ERRO_CRIPTO = ("Não consegui ler os dados da Hyperliquid. O robô grava um arquivo novo a cada hora; "
+               "se continuar assim, ele precisa ser conferido na VPS.")
+
+
+@router.get("/investimentos/cripto", response_class=HTMLResponse)
+def cripto(request: Request) -> HTMLResponse:
+    erro: str | None = None
+    retrato: dom_cripto.Retrato | None = None
+    try:
+        retrato = dom_cripto.ler(config.caminho_cripto())
+    except dom_cripto.RetratoIlegivel as exc:
+        log.error("event=cripto_retrato_ilegivel motivo=%s", exc)
+        erro = ERRO_CRIPTO
+    return _render(request, "cripto.html", {
+        "secao": "cripto", "base_url": "/investimentos/cripto", "erro": erro, "retrato": retrato,
+        "historico_json": dom_cripto.historico_json(retrato) if retrato else "[]",
+        "resumo": dom.ResumoInvestimentos(), "mes": None})
 
 
 @router.post("/investimentos/importar", response_class=HTMLResponse)

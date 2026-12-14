@@ -57,7 +57,9 @@ feita no servidor do app, sem rede).
 
 1. **Dados sob controle do dono.** Os dados ficam no computador ou na VPS do dono (atrás de Cloudflare
    Access); o app em si não chama API externa. Nada é enviado para IA sem consentimento explícito e
-   aviso ao usuário. Gmail: só leitura.
+   aviso ao usuário. Gmail: só leitura. Cripto (14/12/2026, decidido com o dono): a Hyperliquid é lida
+   por um coletor à parte (hyperliquid-screener, timer `consultorfin-hyperliquid`, só endereço público)
+   que grava `data/hyperliquid/carteira.json`; o app só lê esse arquivo (`app/dominio/cripto.py`).
    Consentimento registrado: em 23/10/2026 o dono deu consentimento explícito ao modo
    consultor via Claude Code; os dados que o assistente consulta são processados por esse
    serviço na nuvem (credenciais de banco continuam proibidas).

@@ -1,0 +1,10 @@
+[Unit]
+Description=ConsultorFin: retrato da carteira Hyperliquid a cada hora
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=120
+Persistent=true
+
+[Install]
+WantedBy=timers.target

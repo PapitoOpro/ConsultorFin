@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% from "_macros.html" import estado_vazio, alerta %}
+{% from "_icones.html" import icone %}
+{% block titulo %}Investimentos · Cripto{% endblock %}
+{% block cabecalho %}<script src="/static/js/echarts.min.js?v={{ versao_static }}" defer></script>
+<script src="/static/js/cripto.js?v={{ versao_static }}" defer></script>{% endblock %}
+{% block cabecalho_pagina %}{% include "investimentos/_cabecalho.html" %}{% endblock %}
+{% macro cor(v) %}{{ 'entrada' if v > 0 else 'saida' if v < 0 }}{% endmacro %}
+{% macro pct(v) %}{% if v is none %}-{% else %}{{ '+' if v > 0 }}{{ ('%.1f'|format(v))|replace('.', ',') }}%{% endif %}{% endmacro %}
+{% macro razao(v) %}{% if v is none %}-{% else %}{{ ('%.2f'|format(v))|replace('.', ',') }}{% endif %}{% endmacro %}
+{% block conteudo %}
+{% if erro %}{% call alerta("erro") %}{{ erro }}{% endcall %}{% endif %}
+
+{% if retrato %}
+{% set r = retrato %}
+{% if r.desatualizado %}
+{% call alerta() %}Os dados são de {{ r.gerado_em.strftime('%d/%m/%Y às %H:%M') }}. O robô atualiza a cada hora: se continuar assim, ele precisa ser conferido na VPS.{% endcall %}
+{% endif %}
+
+<section class="painel inv-hero" aria-label="Patrimônio na Hyperliquid">
+  <div class="inv-hero-principal">
+    <div class="rotulo">Patrimônio na Hyperliquid</div>
+    <div class="inv-hero-valor numero">{{ r.valor_total|usd }}</div>
+    {% set total = r.pnl_periodos[-1][1] %}
+    <div class="inv-hero-ganho {{ cor(total) }}">{{ icone('trending-up' if total >= 0 else 'trending-down', 18) }}{{ 'Ganho' if total >= 0 else 'Perda' }} de {{ (total|abs)|usd }} desde o início</div>
+    <p class="secundario">Carteira {{ r.endereco_curto }}, atualizada em {{ r.gerado_em.strftime('%d/%m/%Y às %H:%M') }}.</p>
+    <p class="campo-ajuda">Valores em dólar (USDC). Fica separado das finanças do dia a dia e da corretora: não entra em saldo, projeção, gastos nem no patrimônio da Clear. Atualiza sozinho a cada hora.</p>
+  </div>
+  <div class="inv-decomposicao" role="table" aria-label="Composição da carteira">
+    <div class="inv-linha" role="row"><span role="cell">Em perpétuos</span><span role="cell" class="valor">{{ r.valor_perp|usd }}</span></div>
+    <div class="inv-linha" role="row"><span role="cell">Margem em uso</span><span role="cell" class="valor">{{ r.margem_usada|usd }}</span></div>
+    <div class="inv-linha" role="row"><span role="cell">Disponível (fora de margem)</span><span role="cell" class="valor">{{ r.sacavel|usd }}</span></div>
+    <div class="inv-linha" role="row"><span role="cell">Resultado das posições abertas</span><span role="cell" class="valor {{ cor(r.pnl_aberto) }}">{{ r.pnl_aberto|usd(true) }}</span></div>
+    {% for ativo, total_spot in r.saldos_spot %}
+    <div class="inv-linha" role="row"><span role="cell">Spot {{ ativo }}</span><span role="cell" class="valor">{{ ('%g'|format(total_spot))|replace('.', ',') }} {{ ativo }}</span></div>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="grade-kpi" aria-label="Resultado por período">
+  {% for rotulo, v in r.pnl_periodos %}
+  <div class="kpi{{ ' kpi-destaque' if loop.last }}"><div class="rotulo">{{ rotulo }}</div>
+    <div class="valor numero {{ cor(v) }}">{{ v|usd(true) }}</div>
+    <span class="kpi-variacao">{{ 'ganho' if v > 0 else 'perda' if v < 0 else 'sem variação' }}</span></div>
+  {% endfor %}
+</div>
+
+{% if r.historico|length > 1 %}
+<section class="painel" aria-label="Evolução do patrimônio">
+  <div class="painel-cabecalho"><div class="painel-titulo"><h2>Evolução do patrimônio</h2><p class="subtitulo">Valor da conta na Hyperliquid desde o primeiro depósito, em dólar. Inclui depósitos e saques, não só o resultado.</p></div></div>
+  <div id="cripto-grafico" class="grafico grande" role="img" aria-label="Valor da conta ao longo do tempo; o valor atual está no topo da página" data-historico="{{ historico_json }}"></div>
+</section>
+{% endif %}
+
+<section class="painel" aria-label="Posições abertas">
+  <div class="painel-cabecalho"><div class="painel-titulo"><h2>Posições abertas</h2><p class="subtitulo">Perpétuos abertos agora, com o resultado ainda não realizado.</p></div></div>
+  {% if r.posicoes %}
+  <div class="tabela-rolavel" tabindex="0" role="region" aria-label="Posições abertas"><table class="tabela-curta">
+    <thead><tr><th>Ativo</th><th class="sec">Lado</th><th class="valor sec">Tamanho</th><th class="valor sec">Entrada</th><th class="valor sec">Preço atual</th><th class="valor sec">Liquidação</th><th class="valor">Valor</th><th class="valor">Resultado</th></tr></thead>
+    <tbody>{% for p in r.posicoes %}
+      <tr><td class="desc"><strong>{{ p.ativo }}</strong><span class="mob-info">{{ 'Comprado' if p.lado == 'long' else 'Vendido' }} {{ p.alavancagem }}x</span></td>
+        <td class="sec"><span class="selo {{ 'entrada' if p.lado == 'long' else 'saida' }}">{{ 'Comprado' if p.lado == 'long' else 'Vendido' }}</span> {{ p.alavancagem }}x {{ p.tipo_margem }}</td>
+        <td class="valor sec">{{ ('%g'|format(p.tamanho))|replace('.', ',') }}</td>
+        <td class="valor sec">{{ p.entrada|preco_usd }}</td><td class="valor sec">{{ p.mark|preco_usd }}</td>
+        <td class="valor sec">{{ p.liquidacao|preco_usd }}</td><td class="valor">{{ p.valor|usd }}</td>
+        <td class="valor {{ cor(p.pnl) }}">{{ p.pnl|usd(true) }}<span class="mob-info">{{ pct(p.roe_pct) }} sobre a margem</span></td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}
+  {{ estado_vazio("Nenhuma posição aberta agora.", "wallet") }}
+  {% endif %}
+</section>
+
+{% set e = r.estatisticas %}
+<section class="painel" aria-label="Trades encerrados">
+  <div class="painel-cabecalho"><div class="painel-titulo"><h2>Trades encerrados</h2><p class="subtitulo">Cada trade vai da abertura até zerar a posição. Resultado já descontadas as taxas, com o funding recebido ou pago.{% if r.trades_abertos %} {{ r.trades_abertos }} trade{{ 's' if r.trades_abertos != 1 }} ainda aberto{{ 's' if r.trades_abertos != 1 }} só entra{{ 'm' if r.trades_abertos != 1 }} aqui quando encerrar.{% endif %}</p></div></div>
+  {% if e.total %}
+  <div class="grade-kpi" aria-label="Estatísticas dos trades">
+    <div class="kpi"><div class="rotulo">Resultado líquido</div>
+      <div class="valor numero {{ cor(e.liquido) }}">{{ e.liquido|usd(true) }}</div>
+      <span class="kpi-variacao">{{ e.total }} trade{{ 's' if e.total != 1 }} · volume {{ r.volume|usd }}</span></div>
+    <div class="kpi"><div class="rotulo">Taxa de acerto</div>
+      <div class="valor numero">{{ ('%.1f'|format(e.taxa_acerto))|replace('.', ',') }}%</div>
+      <span class="kpi-variacao">{{ e.vencedores }} no verde · {{ e.perdedores }} no vermelho</span></div>
+    <div class="kpi"><div class="rotulo">Payoff</div>
+      <div class="valor numero">{{ razao(e.payoff) }}</div>
+      <span class="kpi-variacao">ganho médio ÷ perda média · fator de lucro {{ razao(e.fator_lucro) }}</span></div>
+    <div class="kpi"><div class="rotulo">Taxas e funding</div>
+      <div class="valor numero {{ cor(-r.taxas + r.funding) }}">{{ (-r.taxas + r.funding)|usd(true) }}</div>
+      <span class="kpi-variacao">taxas {{ r.taxas|usd }} · funding {{ r.funding|usd(true) }}</span></div>
+  </div>
+  <div class="tabela-rolavel" tabindex="0" role="region" aria-label="Resultado por ativo"><table class="tabela-curta">
+    <thead><tr><th>Ativo</th><th class="valor">Trades</th><th class="valor sec">Acerto</th><th class="valor">Resultado</th></tr></thead>
+    <tbody>{% for a in r.por_ativo %}
+      <tr><td class="desc"><strong>{{ a.ativo }}</strong></td><td class="valor">{{ a.total }}</td>
+        <td class="valor sec">{{ ('%.0f'|format(a.taxa_acerto)) }}%</td>
+        <td class="valor {{ cor(a.liquido) }}">{{ a.liquido|usd(true) }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <p class="campo-ajuda">Melhor trade {{ e.maior_ganho|usd(true) }} · pior trade {{ e.maior_perda|usd(true) }}.</p>
+  {% else %}
+  {{ estado_vazio("Nenhum trade encerrado ainda.", "trending-up") }}
+  {% endif %}
+</section>
+
+{% if r.trades %}
+<details class="painel painel-recolhivel">
+  <summary><span class="resumo-icone">{{ icone("receipt", 18) }}</span>Histórico de trades ({{ r.trades|length }})<span class="resumo-seta">{{ icone("chevron-down", 18) }}</span></summary>
+<div class="tabela-rolavel" tabindex="0" role="region" aria-label="Histórico de trades"><table class="tabela-curta">
+    <thead><tr><th>Encerrado em</th><th>Ativo</th><th class="valor sec">Entrada</th><th class="valor sec">Saída</th><th class="valor sec">Variação</th><th class="valor sec">Taxas</th><th class="valor">Resultado</th></tr></thead>
+    <tbody>{% for t in r.trades %}
+      <tr><td>{{ t.fechamento.strftime('%d/%m/%Y %H:%M') }}</td>
+        <td class="desc"><strong>{{ t.ativo }}</strong> <span class="selo {{ 'entrada' if t.lado == 'long' else 'saida' }}">{{ 'Comprado' if t.lado == 'long' else 'Vendido' }}</span></td>
+        <td class="valor sec">{{ t.entrada|preco_usd }}</td><td class="valor sec">{{ t.saida|preco_usd }}</td>
+        <td class="valor sec">{{ pct(t.variacao_pct) }}</td><td class="valor sec">{{ t.taxas|usd }}</td>
+        <td class="valor {{ cor(t.pnl_liquido) }}">{{ t.pnl_liquido|usd(true) }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</details>
+{% endif %}
+
+{% elif not erro %}
+{{ estado_vazio("Ainda não chegaram dados da Hyperliquid. O robô da VPS grava a carteira a cada hora; a primeira atualização aparece aqui.", "wallet") }}
+{% endif %}
+{% endblock %}

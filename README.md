@@ -53,6 +53,7 @@ Tudo em `data/` (ignorado pelo git):
 | `CONSULTORFIN_TERMINAL_URL` | URL https do terminal web do consultor (balão ou link "Abrir terminal") |
 | `CONSULTORFIN_GMAIL_TOKEN` | Caminho do token do Gmail (padrão `data/gmail-token.json`) |
 | `CONSULTORFIN_SENHAS_KEY` | Caminho da chave das senhas de PDF (padrão `data/senhas.key`) |
+| `CONSULTORFIN_CRIPTO_ARQUIVO` | Retrato da carteira Hyperliquid lido pela aba Cripto (padrão `data/hyperliquid/carteira.json`) |
 
 ## Produção (VPS)
 O app não tem login: nunca exponha a porta diretamente. Em produção roda como serviço systemd (uvicorn em 127.0.0.1) atrás de Cloudflare Tunnel + Cloudflare Access (e-mail com código). Atualizar: `git pull` e reiniciar o serviço (as migrações rodam na subida). O chat sobe com limite de memória no serviço (o `claude -p` roda dentro dele) e só liga se o porteiro aceitar a configuração do `.claude/` (sem `permissions.allow`, `hooks`, `env` ou `disableAllHooks` em `settings*.json`). Backup semanal criptografado do banco via rclone (cron).
@@ -65,6 +66,22 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now consultorfin-gmail.timer
 sudo systemctl start consultorfin-gmail   # teste imediato
 journalctl -u consultorfin-gmail -n 20    # resultado
+```
+
+Carteira Hyperliquid (aba Investimentos → Cripto): o app não chama a Hyperliquid. Um coletor à parte
+(`carteira.py --json` do projeto hyperliquid-screener, só com o endereço público 0x..., nunca a chave privada)
+roda de hora em hora e grava `data/hyperliquid/carteira.json`; a aba só lê esse arquivo e avisa se ele
+passar de 3 horas sem atualizar.
+
+```bash
+# coletor em /home/ubuntu/hyperliquid (carteira.py, cliente.py, registro.py e .env com HYPERLIQUID_ENDERECO)
+python3 -m venv /home/ubuntu/hyperliquid/.venv
+/home/ubuntu/hyperliquid/.venv/bin/pip install requests python-dotenv
+sudo cp deploy/consultorfin-hyperliquid.service deploy/consultorfin-hyperliquid.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now consultorfin-hyperliquid.timer
+sudo systemctl start consultorfin-hyperliquid   # teste imediato
+journalctl -u consultorfin-hyperliquid -n 20    # resultado
 ```
 
 As unidades usam o usuário `ubuntu` e a pasta `/home/ubuntu/consultorfin`; ajuste se for outra.

@@ -21,6 +21,7 @@ from app.chat.processo import executar_claude
 from app.chat.verificacao import chat_pode_iniciar
 from app.db import conectar, migrar
 from app.dominio.contas_pagar import contar_vencidas
+from app.dominio.cripto import formatar_preco, formatar_usd
 from app.dominio.dinheiro import fim_do_mes_iso, formatar_brl, iso_para_br
 from app.relatorio.montar import limpar_expirados
 from app.web.rotas import router_chat, routers
@@ -89,6 +90,8 @@ def create_app(caminho_db: Path | None = None) -> FastAPI:
 
     templates = Jinja2Templates(directory=str(WEB_DIR / "templates"), context_processors=[contexto_menu])
     templates.env.filters["brl"] = formatar_brl
+    templates.env.filters["usd"] = formatar_usd
+    templates.env.filters["preco_usd"] = formatar_preco
     templates.env.filters["data_br"] = iso_para_br
     templates.env.filters["fim_do_mes"] = fim_do_mes_iso
     estaticos = (WEB_DIR / "static").rglob("*")

@@ -2,6 +2,7 @@
 <nav class="abas" aria-label="Seções de investimentos">
   <a href="/investimentos{{ '?mes=' ~ mes if mes }}" class="{{ 'ativa' if secao == 'resumo' }}"{% if secao == 'resumo' %} aria-current="page"{% endif %}>Resumo</a>
   <a href="/investimentos/lancamentos{{ '?mes=' ~ mes if mes }}" class="{{ 'ativa' if secao == 'lancamentos' }}"{% if secao == 'lancamentos' %} aria-current="page"{% endif %}>Lançamentos</a>
+  <a href="/investimentos/cripto" class="{{ 'ativa' if secao == 'cripto' }}"{% if secao == 'cripto' %} aria-current="page"{% endif %}>Cripto</a>
 </nav>
 {% if resumo.meses %}
 <nav class="abas filtro-periodo" aria-label="Mês">

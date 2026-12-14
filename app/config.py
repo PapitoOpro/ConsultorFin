@@ -53,3 +53,10 @@ LIMITE_MENSAGEM_CHAT: int = 2000
 LIMITE_LINHAS_RELATORIO: int = 2000
 DIAS_EXPIRACAO_RELATORIO: int = 30
 DIR_RELATORIOS: Path = RAIZ / "data" / "relatorios"
+
+
+def caminho_cripto() -> Path:
+    """Retrato da carteira Hyperliquid gravado pelo coletor (env CONSULTORFIN_CRIPTO_ARQUIVO;
+    padrão data/hyperliquid/carteira.json). O app só lê o arquivo; quem fala com a Hyperliquid é o coletor."""
+    valor = os.environ.get("CONSULTORFIN_CRIPTO_ARQUIVO", "").strip()
+    return Path(valor) if valor else RAIZ / "data" / "hyperliquid" / "carteira.json"
