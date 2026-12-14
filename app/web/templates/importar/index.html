@@ -253,9 +253,15 @@
     var hash = location.hash.replace("#", "");
     var porHash = { fatura: "faturas", "fila-faturas": "faturas", "senhas-guardadas": "faturas", holerite: "holerites", investimentos: "investimentos" };
     mostrar(porHash[hash] || inicial);
-    window.addEventListener("hashchange", function () {
-      var aba = porHash[location.hash.replace("#", "")];
+    function irPara(hash) {
+      var aba = porHash[hash.replace("#", "")];
       if (aba) { mostrar(aba); }
+    }
+    window.addEventListener("hashchange", function () { irPara(location.hash); });
+    /* clicar de novo num link para o mesmo # não dispara hashchange: trata o clique também */
+    document.addEventListener("click", function (e) {
+      var link = e.target.closest && e.target.closest('a[href^="#"]');
+      if (link) { irPara(link.getAttribute("href")); }
     });
   })();
 </script>
