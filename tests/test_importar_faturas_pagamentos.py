@@ -233,3 +233,22 @@ def test_falha_no_aviso_da_fatura_nao_derruba_importar(
     monkeypatch.setattr("app.web.rotas.importar.situacao_pagamento", _falha)
     r = cliente.get(f"/importar?fatura_importada={db_web[1]['fid']}")
     assert r.status_code == 200 and "Fatura importada" not in r.text
+
+
+def test_falha_inesperada_ao_casar_mostra_mensagem_na_linha(
+        cliente: TestClient, db_web: tuple[Path, dict[str, int]],
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    _, ids = db_web
+    monkeypatch.setattr("app.web.rotas.importar.confirmar_pagamento", _falha)
+    r = cliente.post("/importar/fatura-pagamento/confirmar",
+                     data={"fatura_id": ids["fid"], "lancamento_id": ids["l1"]})
+    assert r.status_code == 200  # o HTMX só troca a linha em respostas 2xx
+    assert "Não foi possível casar o pagamento. Nada foi alterado." in r.text
+
+
+def test_falha_inesperada_no_casamento_de_pendente_mostra_mensagem(
+        cliente: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.web.rotas.importar.confirmar_casamento", _falha)
+    r = cliente.post("/importar/casamento/confirmar", data={"pendente_id": "1", "lancamento_id": "2"})
+    assert r.status_code == 200
+    assert "Não foi possível confirmar o casamento. Nada foi alterado." in r.text

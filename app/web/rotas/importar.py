@@ -384,8 +384,8 @@ def casamento(request: Request, con: Any = Depends(get_con), pendente_id: str = 
         return _render(request, "_casamento_resultado.html", {"erro": str(exc)})
     except Exception as exc:  # noqa: BLE001 - transacao() já fez rollback
         log.error("event=casamento_falhou erro=%s", type(exc).__name__)
-        return _render(request, "_casamento_resultado.html",
-                       {"erro": "Não foi possível confirmar o casamento. Nada foi alterado."}, 500)
+        return _render(request, "_casamento_resultado.html",  # 200: o HTMX só troca em 2xx
+                       {"erro": "Não foi possível confirmar o casamento. Nada foi alterado."})
     return _render(request, "_casamento_resultado.html", {"erro": None})
 
 
@@ -398,7 +398,7 @@ def _resultado_pagamento(request: Request, acao: str, mensagem: str, falha: str,
         return _render(request, "_casamento_resultado.html", {"erro": str(exc)})
     except Exception as exc:  # noqa: BLE001 - a transação já fez rollback
         log.error("event=fatura_pagamento_%s_falhou erro=%s", acao, type(exc).__name__)
-        return _render(request, "_casamento_resultado.html", {"erro": falha}, 500)
+        return _render(request, "_casamento_resultado.html", {"erro": falha})  # 200: HTMX troca
     log.info("event=fatura_pagamento_%s origem=importar", acao)
     return _render(request, "_casamento_resultado.html", {"erro": None, "mensagem": mensagem})
 
