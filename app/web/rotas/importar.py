@@ -389,26 +389,34 @@ def casamento(request: Request, con: Any = Depends(get_con), pendente_id: str = 
     return _render(request, "_casamento_resultado.html", {"erro": None})
 
 
-def _resultado_pagamento(request: Request, acao: str, mensagem: str, falha: str,
-                         executar: Any) -> HTMLResponse:
-    """Casar/desfazer pagamento de fatura pela tela Importar; erros voltam no fragmento."""
+def _resultado_pagamento(request: Request, con: Any, retorno: str, acao: str, mensagem: str,
+                         falha: str, executar: Any) -> HTMLResponse:
+    """Casar/desfazer pagamento de fatura pela tela Importar. Erros voltam no fragmento, com
+    status 200 (o HTMX só troca em 2xx). retorno "bloco": devolve o bloco Faturas e pagamentos
+    inteiro, recalculado (um pagamento casado some das outras faturas); senão, só a linha."""
+    erro: str | None = None
     try:
         executar()
+        log.info("event=fatura_pagamento_%s origem=importar", acao)
     except ValueError as exc:
-        return _render(request, "_casamento_resultado.html", {"erro": str(exc)})
+        erro = str(exc)
     except Exception as exc:  # noqa: BLE001 - a transação já fez rollback
         log.error("event=fatura_pagamento_%s_falhou erro=%s", acao, type(exc).__name__)
-        return _render(request, "_casamento_resultado.html", {"erro": falha})  # 200: HTMX troca
-    log.info("event=fatura_pagamento_%s origem=importar", acao)
-    return _render(request, "_casamento_resultado.html", {"erro": None, "mensagem": mensagem})
+        erro = falha
+    ctx: dict[str, Any] = {"erro": erro, "mensagem": None if erro else mensagem}
+    if retorno == "bloco":
+        return _render(request, "_faturas_pagamentos.html",
+                       {"bloco_erro": erro, "bloco_mensagem": ctx["mensagem"],
+                        "pendencias": _pendencias(request, con)})
+    return _render(request, "_casamento_resultado.html", ctx)
 
 
 @router.post("/importar/fatura-pagamento/confirmar", response_class=HTMLResponse)
 def fatura_pagamento_confirmar(request: Request, con: Any = Depends(get_con),
-                               fatura_id: str = Form(""),
-                               lancamento_id: str = Form("")) -> HTMLResponse:
+                               fatura_id: str = Form(""), lancamento_id: str = Form(""),
+                               retorno: str = Form("")) -> HTMLResponse:
     return _resultado_pagamento(
-        request, "casado", "Pagamento casado: fatura paga.",
+        request, con, retorno, "casado", "Pagamento casado: fatura paga.",
         "Não foi possível casar o pagamento. Nada foi alterado.",
         lambda: confirmar_pagamento(con, interpretar_id(fatura_id, "Fatura"),
                                     interpretar_id(lancamento_id)))
@@ -416,9 +424,9 @@ def fatura_pagamento_confirmar(request: Request, con: Any = Depends(get_con),
 
 @router.post("/importar/fatura-pagamento/desfazer", response_class=HTMLResponse)
 def fatura_pagamento_desfazer(request: Request, con: Any = Depends(get_con),
-                              fatura_id: str = Form("")) -> HTMLResponse:
+                              fatura_id: str = Form(""), retorno: str = Form("")) -> HTMLResponse:
     return _resultado_pagamento(
-        request, "desfeito", "Pagamento desfeito: a fatura voltou a pendente.",
+        request, con, retorno, "desfeito", "Pagamento desfeito: a fatura voltou a pendente.",
         "Não foi possível desfazer o pagamento. Nada foi alterado.",
         lambda: desfazer_pagamento(con, interpretar_id(fatura_id, "Fatura")))
 

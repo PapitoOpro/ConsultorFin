@@ -79,7 +79,8 @@ def test_casar_pela_importar_marca_fatura_paga(cliente: TestClient,
 
 def test_casar_troca_o_bloco_inteiro_da_fatura(cliente: TestClient) -> None:
     html = cliente.get("/importar").text
-    assert html.count('hx-target="closest .fatura-pendente"') == 2  # um botão por proposta
+    assert html.count('hx-target="#faturas-pagamentos"') == 2  # um botão por proposta
+    assert html.count('name="retorno" value="bloco"') == 2
 
 
 def test_casar_duas_vezes_mostra_erro_na_linha(cliente: TestClient,
@@ -252,3 +253,53 @@ def test_falha_inesperada_no_casamento_de_pendente_mostra_mensagem(
     r = cliente.post("/importar/casamento/confirmar", data={"pendente_id": "1", "lancamento_id": "2"})
     assert r.status_code == 200
     assert "Não foi possível confirmar o casamento. Nada foi alterado." in r.text
+
+
+def _dois_cartoes_mesmo_total(c: sqlite3.Connection) -> dict[str, int]:
+    from app.dominio import faturas as dom
+    from app.repo import contas as repo_contas
+    from tests.test_fatura_pagamento import _fatura_lida
+    cc, _, fid_a = _setup(c)
+    outro = repo_contas.criar_conta(c, "Outro Cartao", "cartao", final_numero="8888")
+    lida = _fatura_lida()
+    lida.final_cartao = "8888"
+    fid_b = dom.importar_fatura(c, lida, "h2", "g.pdf", outro, HOJE, [None]).fatura_id
+    return {"a": fid_a, "b": fid_b, "lid": _pagto(c, cc, "2026-10-09")}
+
+
+def test_casar_pelo_bloco_tira_o_pagamento_da_outra_fatura(tmp_path: Path) -> None:
+    caminho, ids = _db(tmp_path, _dois_cartoes_mesmo_total)
+    for cli in _cliente(caminho):
+        antes = cli.get("/importar").text
+        assert antes.count(f'name="lancamento_id" value="{ids["lid"]}"') == 2
+        r = cli.post("/importar/fatura-pagamento/confirmar",
+                     data={"fatura_id": ids["a"], "lancamento_id": ids["lid"], "retorno": "bloco"})
+        assert r.status_code == 200 and 'id="faturas-pagamentos"' in r.text
+        assert "Pagamento casado: fatura paga." in r.text
+        assert f'name="lancamento_id" value="{ids["lid"]}"' not in r.text
+        assert "Fatura Outro Cartao" in r.text  # a outra segue pendente, sem o pagamento
+
+
+def test_bloco_mostra_mensagem_mesmo_quando_fica_vazio(cliente: TestClient,
+                                                       db_web: tuple[Path, dict[str, int]]) -> None:
+    _, ids = db_web
+    r = cliente.post("/importar/fatura-pagamento/confirmar",
+                     data={"fatura_id": ids["fid"], "lancamento_id": ids["l1"], "retorno": "bloco"})
+    assert 'id="faturas-pagamentos"' in r.text and "Pagamento casado: fatura paga." in r.text
+    assert "Fatura Cartao Teste" not in r.text
+
+
+def test_erro_pelo_bloco_volta_no_bloco(cliente: TestClient,
+                                        db_web: tuple[Path, dict[str, int]]) -> None:
+    _, ids = db_web
+    r = cliente.post("/importar/fatura-pagamento/confirmar",
+                     data={"fatura_id": ids["fid"], "lancamento_id": "999999", "retorno": "bloco"})
+    assert r.status_code == 200 and 'id="faturas-pagamentos"' in r.text
+    assert "alerta erro" in r.text and "Fatura Cartao Teste" in r.text
+
+
+def test_erro_da_pagina_nao_abre_o_bloco(tmp_path: Path) -> None:
+    caminho, _ = _db(tmp_path, lambda c: {})
+    for cli in _cliente(caminho):
+        html = cli.get("/importar?reenviar=1").text  # página com mensagem de erro própria
+        assert 'id="faturas-pagamentos"' not in html
