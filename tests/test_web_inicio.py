@@ -490,8 +490,8 @@ def test_janeiro_compara_com_dezembro_do_ano_anterior(cliente: TestClient, conta
 
 def test_rotulos_dos_graficos(cliente: TestClient, conta: int) -> None:
     html_ = cliente.get("/?mes=2026-10").text
-    assert "Saldo previsto ao fim de" in html_
-    assert "Colunas de saldo projetado por mês, a partir de out/26" in html_
+    assert "Saldo dia a dia, de hoje (23/10) a 31/10" in html_
+    assert "Linha do saldo dia a dia de 23/10 a 31/10" in html_
     assert "Barras de fatura em aberto por cartão" in html_ or "Nenhuma fatura de cartão em aberto" in html_
     assert "<thead>" in _bloco(html_, "Parcelas")
 
@@ -589,7 +589,7 @@ def test_vencimentos_mais_de_cinco_a_vencer_mostra_link(cliente: TestClient, con
 
 def test_cada_grafico_traz_numero_e_insight(cliente: TestClient, conta: int) -> None:
     html_ = cliente.get("/?mes=2026-10").text
-    for titulo in ("Saldo projetado", "Parcelas"):
+    for titulo in ("Até o fim do mês", "Parcelas"):
         bloco = _bloco(html_, titulo)
         assert 'class="destaque-grafico' in bloco and 'class="insight' in bloco, titulo
     sem_cartao = _bloco(html_, "Faturas de cartão em aberto")  # sem cartões: estado vazio, sem insight
@@ -598,6 +598,20 @@ def test_cada_grafico_traz_numero_e_insight(cliente: TestClient, conta: int) -> 
     assert set(d["insights"]) == {"saldo", "parcelas", "maiores", "cartoes", "gastos"}
     assert all({"destaque", "texto", "tom"} <= set(i) for i in d["insights"].values())
     assert all("percentual" in m for m in d["maiores"])
+
+
+def test_card_ate_o_fim_do_mes(cliente: TestClient, conta: int, db: Path) -> None:
+    _manual(db, conta, date(2026, 10, 27), "Aluguel", -200000, False)
+    _manual(db, conta, date(2026, 10, 29), "Reembolso", 5000, False)
+    bloco = _bloco(cliente.get("/?mes=2026-10").text, "Até o fim do mês")
+    assert "de hoje (23/10) a 31/10" in bloco and 'id="graf-fim-mes"' in bloco
+    assert "Fica negativo em 27/10, quando vence Aluguel (R$ 2.000,00)" in bloco
+    assert bloco.index("Aluguel") < bloco.index("Reembolso")
+    assert "+ R$ 50,00" in bloco and "- R$ 2.000,00" in bloco
+    assert 'aria-label="Saldo projetado"' not in cliente.get("/?mes=2026-10").text
+    fm = cliente.get("/inicio/dados.json?mes=2026-10").json()["fim_do_mes"]
+    assert fm["pontos"][0]["rotulo"] == "23/10" and fm["pontos"][-1]["rotulo"] == "31/10"
+    assert fm["saldo_final_centavos"] == 140914 - 200000 + 5000
 
 
 def test_detalhe_da_barra_traz_origem_e_bate_com_o_valor(cliente: TestClient, conta: int, db: Path) -> None:

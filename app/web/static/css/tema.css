@@ -311,6 +311,15 @@ details.linha-acoes form { margin: 8px 0; display: flex; flex-wrap: wrap; gap: 6
 .mov-valor .selo { margin-left: 0; }
 .mov-valor .selo + .selo { margin-top: 0; }
 .lista-venc li.vencida .mov-texto strong { color: var(--texto); }
+/* card "Até o fim do mês": o que ainda entra e sai, em ordem de data */
+.lista-fim-mes { list-style: none; margin: 12px 0 0; padding: 0; font-size: 13px; }
+.lista-fim-mes li { display: flex; align-items: baseline; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--borda); }
+.lista-fim-mes li:last-child { border-bottom: 0; padding-bottom: 0; }
+.lista-fim-mes .data { flex: none; width: 40px; font-family: var(--fonte-dados); color: var(--texto-secundario); }
+.lista-fim-mes .desc { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lista-fim-mes .desc .secundario { margin-left: 8px; font-size: 12px; }
+.lista-fim-mes .valor { flex: none; }
+#graf-fim-mes { cursor: default; }  /* sem detalhe ao clicar: a lista abaixo já traz a origem */
 .contas-lista li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--borda); }
 .contas-lista li:last-child { border-bottom: 0; }
 .contas-lista .valor { font-weight: 600; }

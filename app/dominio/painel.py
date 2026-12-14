@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
-from app.dominio import cheque_especial, insights
+from app.dominio import cheque_especial, fim_do_mes, insights
 from app.dominio.cheque_especial import ChequeEspecial
 from app.dominio.categorias import despesas_do_mes, entradas_do_mes
 from app.dominio.dinheiro import formatar_brl, iso_para_br, somar_meses
@@ -299,6 +299,7 @@ def dados_graficos(con: Any, hoje: date, resumo: Resumo, horizonte: int) -> dict
         "mes": resumo.mes_iso, "horizonte": horizonte, "rosca": rosca, "maiores": maiores,
         "parcelas": parcelas, "saldo_projetado": saldo, "cartoes": cartoes,
         "comparativo": comparativo,
+        "fim_do_mes": fim_do_mes.para_json(fim_do_mes.calcular(con, hoje)),
         "fluxo": fluxo_caixa(con, resumo.ano, resumo.mes),
         "detalhes": detalhes,
         "insights": {

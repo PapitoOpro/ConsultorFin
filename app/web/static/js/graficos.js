@@ -133,11 +133,13 @@
     });
   }
 
-  /* Linha suave com área em degradê e linha do zero: evolução do saldo ao longo dos meses. */
-  function area(id, pontos) {
+  /* Linha com área em degradê e linha do zero: evolução do saldo. `diario`: degraus (o saldo só
+     muda quando algo vence) e marcador só nos dias com movimento. */
+  function area(id, pontos, diario) {
     var ultimo = pontos.length - 1;
     var neg = pontos.some(function (p) { return p.negativo; });
     var cor = neg ? C.saida : C.primaria;
+    var linha = diario ? { step: "end", smooth: false } : { smooth: 0.3, smoothMonotone: "x" };
     return criar(id, {
       grid: { left: 8, right: 28, top: 28, bottom: 4, containLabel: true },
       tooltip: T.tooltip(C, {
@@ -148,8 +150,8 @@
         boundaryGap: false, axisLine: { show: false }, axisLabel: { color: C.sec, fontSize: 11, margin: 12 }
       }),
       yAxis: T.eixoValor(C, { splitLine: { lineStyle: { color: C.borda, type: "dashed" } } }),
-      series: [{
-        type: "line", smooth: 0.3, smoothMonotone: "x", symbol: "circle", symbolSize: 7,
+      series: [Object.assign({
+        type: "line", symbol: "circle", symbolSize: 7,
         lineStyle: { width: 3, color: cor }, itemStyle: { color: cor, borderColor: C.superficie, borderWidth: 2 },
         areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
           { offset: 0, color: cor + "00" }, { offset: 1, color: cor + "55" }]) },
@@ -162,9 +164,10 @@
           var d = { value: p.valor_centavos, fmt: p.valor_fmt, name: p.rotulo };
           if (i === ultimo) { d.label = { align: "right" }; }  // não vaza pela borda direita
           else if (i === 0) { d.label = { align: "left" }; }
+          if (diario && !p.movimento && i !== 0 && i !== ultimo) { d.symbolSize = 0; }
           return d;
         })
-      }]
+      }, linha)]
     });
   }
 
@@ -297,7 +300,7 @@
       fluxo(d.fluxo);
       if (d.rosca.length) { rosca(d.rosca); }
       aoClicar(colunas("graf-parcelas", d.parcelas, function () { return C.info; }), "parcelas");
-      aoClicar(area("graf-saldo", d.saldo_projetado), "saldo");
+      area("graf-fim-mes", d.fim_do_mes.pontos, true);
       if (d.maiores.length) { barras("graf-maiores", "maiores", d.maiores, NEUTRO, "pct"); }
       if (d.cartoes.length) { barras("graf-cartoes", "cartoes", d.cartoes, NEUTRO); }
     })

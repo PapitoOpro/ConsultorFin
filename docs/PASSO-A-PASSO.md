@@ -185,9 +185,10 @@ Quando uma conta que você lançou aparece depois no extrato importado, o app pr
 - **Lançamentos recentes**: os últimos lançamentos já efetivados. **Ver todos** abre Lançamentos.
 - **Próximos vencimentos**: primeiro as contas **vencidas** (até 3; se houver mais, aparece o link "+N vencidas"), depois **todas** as que vencem nos próximos 7 dias (até 5; se houver mais, "+N a vencer"). Se sobrar espaço, entram as próximas contas pendentes, até 6 itens no total. O subtítulo mostra quantas estão vencidas e quantas vencem em 7 dias. **Ver todas** abre a aba **A pagar** de Lançamentos.
 - **Contas**: o saldo atual de cada conta (verde positivo, vermelho negativo); cartões não entram no saldo total.
-- **Saldo projetado**, **Parcelas futuras**, **Maiores categorias** e **Entradas × saídas** (contra o mês anterior): a previsão começa no mês atual.
+- **Até o fim do mês**: o saldo dia a dia, de hoje até o último dia do mês atual, com tudo o que ainda está pendente (contas a pagar, fatura do cartão, estimadas e entradas a receber) no dia em que vence; as vencidas pesam hoje. A frase diz o dia em que o saldo fica negativo e qual conta causa isso, ou o menor saldo do mês. Abaixo, a lista do que ainda entra e sai, em ordem de data (até 8 itens; o resto fica em **Lançamentos › A pagar**). O card mostra sempre o mês atual, qualquer que seja o mês escolhido no topo.
+- **Parcelas futuras**, **Maiores categorias** e **Entradas × saídas** (contra o mês anterior): a previsão começa no mês atual.
 - **Saídas por categoria**: lista expansível por categoria e subcategoria, com o **Total** no fim.
-- No topo, escolha o **mês** (e clique em **Atualizar**) e o horizonte da projeção pelos botões **3 meses**, **6 meses** e **12 meses**. Os links "Ver no extrato" são aproximados e podem diferir do painel.
+- No topo, escolha o **mês** (e clique em **Atualizar**) e o horizonte de **Parcelas futuras** pelos botões **3 meses**, **6 meses** e **12 meses**. Os links "Ver no extrato" são aproximados e podem diferir do painel.
 
 ## 7. Rotina sugerida
 
@@ -195,7 +196,7 @@ Quando uma conta que você lançou aparece depois no extrato importado, o app pr
 2. Confirme as correspondências propostas e confira "Saldo confere com o banco".
 3. Categorize o que ficou sem categoria e crie regras para o que se repete.
 4. Lance as parcelas novas e confirme os valores reais das contas fixas.
-5. Olhe o Início: vencimentos e o saldo projetado dos próximos meses.
+5. Olhe o Início: vencimentos e o card **Até o fim do mês**.
 
 ## 8. Usar o consultor pelo Claude Code
 

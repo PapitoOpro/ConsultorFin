@@ -186,16 +186,26 @@
 </div>
 
 <div class="grade-3">
-  <section class="painel" aria-label="Saldo projetado">
-    <div class="painel-cabecalho"><div class="painel-titulo"><h2>Saldo projetado</h2>
-      <p class="subtitulo">Saldo previsto ao fim de {{ dados.saldo_projetado[-1].rotulo }}</p></div>
-      <strong class="destaque-grafico numero {{ dados.insights.saldo.tom }}">{{ dados.insights.saldo.destaque }}</strong></div>
-    <div id="graf-saldo" class="grafico pequeno" role="img" aria-label="Colunas de saldo projetado por mês, a partir de {{ dados.saldo_projetado[0].rotulo }}"></div>
-    <div id="detalhe-saldo" class="detalhe-grafico" role="region" aria-live="polite" hidden></div>
-    <p class="insight {{ dados.insights.saldo.tom }}"><span>{{ dados.insights.saldo.texto }}</span></p>
-    <div class="sr-only"><table><caption>Saldo projetado por mês</caption>
-      <thead><tr><th>Mês</th><th>Saldo</th></tr></thead>
-      <tbody>{% for p in dados.saldo_projetado %}<tr><td>{{ p.rotulo }}</td><td>{{ p.valor_fmt }}{{ ' (negativo)' if p.negativo }}</td></tr>{% endfor %}</tbody></table></div>
+  {% set fm = dados.fim_do_mes %}
+  <section class="painel" aria-label="Até o fim do mês">
+    <div class="painel-cabecalho"><div class="painel-titulo"><h2>Até o fim do mês</h2>
+      <p class="subtitulo">Saldo dia a dia, de hoje ({{ fm.hoje }}) a {{ fm.ultimo_dia }} · saldo hoje {{ fm.saldo_hoje_fmt }}</p></div>
+      <strong class="destaque-grafico numero {{ fm.insight.tom }}">{{ fm.insight.destaque }}</strong></div>
+    <div id="graf-fim-mes" class="grafico pequeno" role="img" aria-label="Linha do saldo dia a dia de {{ fm.hoje }} a {{ fm.ultimo_dia }}"></div>
+    <p class="insight {{ fm.insight.tom }}"><span>{{ fm.insight.texto }}</span></p>
+    {% if fm.previstos %}
+    <ul class="lista-fim-mes" aria-label="O que ainda entra e sai até {{ fm.ultimo_dia }}">
+      {% for p in fm.previstos %}
+      <li><span class="data">{{ p.data }}</span>
+        <span class="desc">{{ p.descricao }}<span class="secundario">{{ p.conta }}{% if p.vencido %} · vencida em {{ p.vencimento }}{% endif %}{% if p.estimado %} · estimado{% endif %}</span></span>
+        <span class="valor {{ 'entrada' if p.valor_centavos > 0 else 'saida' }}">{{ '+ ' if p.valor_centavos > 0 }}{{ p.valor_fmt }}</span></li>
+      {% endfor %}
+    </ul>
+    {% if fm.restantes %}<p class="mais-venc"><a href="/lancamentos?aba=a-pagar">+{{ fm.restantes }} {{ 'item' if fm.restantes == 1 else 'itens' }} em Lançamentos</a></p>{% endif %}
+    {% endif %}
+    <div class="sr-only"><table><caption>Saldo previsto por dia até {{ fm.ultimo_dia }}</caption>
+      <thead><tr><th>Dia</th><th>Saldo</th></tr></thead>
+      <tbody>{% for p in fm.pontos %}{% if p.movimento or loop.first or loop.last %}<tr><td>{{ p.rotulo }}</td><td>{{ p.valor_fmt }}{{ ' (negativo)' if p.negativo }}</td></tr>{% endif %}{% endfor %}</tbody></table></div>
   </section>
   <section class="painel" aria-label="Parcelas">
     <div class="painel-cabecalho"><div class="painel-titulo"><h2>Parcelas futuras</h2>
