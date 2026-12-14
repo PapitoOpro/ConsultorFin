@@ -10,7 +10,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from app.dominio import busca_diaria, cofre_senhas
 from app.dominio.casamento import confirmar_casamento
 from app.dominio.faturas_pagamento import (
-    Pendencias, confirmar_pagamento, desfazer_pagamento, detalhar_casadas, pendencias,
+    FaturaNaoEncontrada, Pendencias, confirmar_pagamento, desfazer_pagamento, detalhar_casadas,
+    pendencias, situacao_pagamento,
 )
 from app.dominio.dinheiro import ValorMuitoAlto, para_centavos
 from app.dominio.lancamentos import interpretar_id, opcoes_categorias
@@ -53,7 +54,8 @@ def _render(request: Request, nome: str, ctx: dict[str, Any], status: int = 200)
 
 def _pagina_inicial(request: Request, con: Any, erro: str | None = None, aviso: str | None = None,
                     status: int = 200, fatura: dict[str, Any] | None = None,
-                    holerite: dict[str, Any] | None = None) -> HTMLResponse:
+                    holerite: dict[str, Any] | None = None,
+                    fatura_importada: dict[str, str] | None = None) -> HTMLResponse:
     """`fatura`: estado do formulário de fatura em PDF (erro, envio guardado, pedir senha);
     `holerite`: estado do formulário de holerite (erro)."""
     return _render(request, "index.html", {
@@ -62,7 +64,7 @@ def _pagina_inicial(request: Request, con: Any, erro: str | None = None, aviso: 
         "tipos": TIPOS_CONTA, "erro": erro, "aviso": aviso, "fatura": fatura or {},
         "holerite": holerite or {}, "busca": busca_diaria.aviso(con, datetime.now(busca_diaria.FUSO)), "senhas_guardadas": cofre_senhas.listar(con), "faturas_importadas": repo_faturas.listar_importadas(con), "titulares": titulares.listar(con),
         "titular_padrao": titulares.ultimo_usado(con),
-        "pendencias": _pendencias(request, con)}, status)
+        "pendencias": _pendencias(request, con), "fatura_importada": fatura_importada}, status)
 
 
 def _pendencias(request: Request, con: Any) -> Pendencias | None:
@@ -177,9 +179,35 @@ MSG_REENVIAR = ("Sua sessão expirou durante o envio e ele não chegou ao app. N
                 "envie o arquivo de novo.")
 
 
+TEXTOS_SITUACAO = {
+    "casado": "Fatura importada e casada automaticamente com o pagamento do banco.",
+    "escolher": "Fatura importada. Escolha o pagamento do banco em Faturas e pagamentos, abaixo.",
+    "aguardando": ("Fatura importada. O pagamento ainda não está no extrato: importe o extrato "
+                   "depois de pagar."),
+}
+
+
+def _aviso_fatura_importada(con: Any, texto: str) -> dict[str, str] | None:
+    """Situação do pagamento da fatura recém-importada; id inválido ou inexistente: None."""
+    from app.web.rotas.faturas import destino_lancamentos  # import local: evita ciclo
+    try:
+        fid = interpretar_id(texto, "Fatura")
+        situacao = situacao_pagamento(con, fid)
+    except (ValueError, FaturaNaoEncontrada):
+        return None
+    fat = repo_faturas.obter(con, fid)
+    if fat is None:
+        return None
+    return {"texto": TEXTOS_SITUACAO[situacao],
+            "link": destino_lancamentos(int(fat["conta_id"]), str(fat["data_vencimento"]))}
+
+
 @router.get("/importar", response_class=HTMLResponse)
-def pagina(request: Request, con: Any = Depends(get_con), reenviar: str = "") -> HTMLResponse:
-    return _pagina_inicial(request, con, erro=MSG_REENVIAR if reenviar else None)
+def pagina(request: Request, con: Any = Depends(get_con), reenviar: str = "",
+           fatura_importada: str = "") -> HTMLResponse:
+    aviso = _aviso_fatura_importada(con, fatura_importada) if fatura_importada else None
+    return _pagina_inicial(request, con, erro=MSG_REENVIAR if reenviar else None,
+                           fatura_importada=aviso)
 
 
 def _pdf_eh_extrato(arquivo: UploadFile) -> bool:

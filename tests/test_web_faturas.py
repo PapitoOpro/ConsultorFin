@@ -270,11 +270,14 @@ def test_confirmar_cria_conta_grava_e_redireciona(cliente: TestClient, db: Path,
     assert r.status_code == 303
     conta = _consulta(db, "SELECT id, tipo, final_numero FROM contas")
     assert len(conta) == 1 and conta[0][1:] == ("cartao", "1234")
-    assert r.headers["location"] == f"/lancamentos?conta_id={conta[0][0]}&de=2026-10-01&ate=2026-10-31"
+    fid = _consulta(db, "SELECT id FROM faturas")[0][0]
+    assert r.headers["location"] == f"/importar?fatura_importada={fid}#faturas-pagamentos"
     assert _consulta(db, "SELECT COUNT(*) FROM faturas")[0][0] == 1
     assert _consulta(db, "SELECT COUNT(*) FROM fatura_itens")[0][0] == 4
     r = cliente.get(r.headers["location"])
-    assert r.status_code == 200
+    assert r.status_code == 200 and "Fatura importada" in r.text
+    destino = f"/lancamentos?conta_id={conta[0][0]}&amp;de=2026-10-01&amp;ate=2026-10-31"
+    assert destino in r.text
 
 
 def test_sem_conta_exige_criar_conta(cliente: TestClient, db: Path,
@@ -296,7 +299,8 @@ def test_conta_cartao_detectada_e_categoria_escolhida_gravada(cliente: TestClien
     assert "Meu cartão" in previa and "Criar conta-cartão" not in previa
     r = _confirmar(cliente, previa, cats=[str(cat), "", "", ""])
     assert r.status_code == 303
-    assert f"conta_id={conta}" in r.headers["location"]
+    assert r.headers["location"].startswith("/importar?fatura_importada=")
+    assert f"conta_id={conta}" in cliente.get(r.headers["location"]).text
     cats = _consulta(db, "SELECT categoria_id FROM fatura_itens ORDER BY ordem")
     assert cats[0] == (cat,)
     assert _consulta(db, "SELECT COUNT(*) FROM contas")[0][0] == 1

@@ -254,7 +254,8 @@ def _ids_categorias(textos: list[str], quantidade: int,
     return ids
 
 
-def _destino(conta_id: int, vencimento: str) -> str:
+def destino_lancamentos(conta_id: int, vencimento: str) -> str:
+    """Lançamentos da conta-cartão no mês do vencimento da fatura."""
     d = date.fromisoformat(vencimento)
     ultimo = calendar.monthrange(d.year, d.month)[1]
     return f"/lancamentos?conta_id={conta_id}&de={d:%Y-%m}-01&ate={d:%Y-%m}-{ultimo:02d}"
@@ -294,7 +295,7 @@ def confirmar(request: Request, con: Any = Depends(get_con), token: str = Form("
                               categorias=escolhidas, status=e.status)
     request.app.state.faturas.descartar(token)
     log.info("event=fatura_importada itens=%d", resumo.itens)
-    return RedirectResponse(_destino(resumo.conta_id, pendente.fatura.data_vencimento),
+    return RedirectResponse(f"/importar?fatura_importada={resumo.fatura_id}#faturas-pagamentos",
                             status_code=303)
 
 

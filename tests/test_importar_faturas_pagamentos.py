@@ -173,3 +173,31 @@ def test_resultado_extrato_sem_fatura_nao_mostra_secao(tmp_path: Path) -> None:
     for cli in _cliente(caminho):
         html = _importar_csv(cli, ids["cc"], "20/10/2026;PIX INVENTADO;-12,00\n")
         assert 'aria-label="Faturas"' not in html
+
+
+def _fatura_com(c: sqlite3.Connection, pagamentos: int, casar: bool) -> dict[str, int]:
+    from app.dominio import faturas_pagamento as pag
+    cc, _, fid = _setup(c)
+    lids = [_pagto(c, cc, f"2026-10-0{9 - i}") for i in range(pagamentos)]
+    if casar:
+        pag.confirmar_pagamento(c, fid, lids[0])
+    return {"fid": fid}
+
+
+@pytest.mark.parametrize(("pagamentos", "casar", "texto"), [
+    (1, True, "Fatura importada e casada automaticamente com o pagamento do banco."),
+    (2, False, "Fatura importada. Escolha o pagamento do banco em Faturas e pagamentos, abaixo."),
+    (0, False, "Fatura importada. O pagamento ainda não está no extrato: importe o extrato depois de pagar."),
+])
+def test_get_importar_com_fatura_importada_mostra_situacao(
+        tmp_path: Path, pagamentos: int, casar: bool, texto: str) -> None:
+    caminho, ids = _db(tmp_path, lambda c: _fatura_com(c, pagamentos, casar))
+    for cli in _cliente(caminho):
+        html = cli.get(f"/importar?fatura_importada={ids['fid']}").text
+        assert texto in html and "Ver lançamentos da fatura" in html
+
+
+@pytest.mark.parametrize("valor", ["abc", "999999", ""])
+def test_fatura_importada_invalida_ignora(cliente: TestClient, valor: str) -> None:
+    r = cliente.get(f"/importar?fatura_importada={valor}")
+    assert r.status_code == 200 and "Fatura importada" not in r.text
