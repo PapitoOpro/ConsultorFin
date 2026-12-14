@@ -1,2 +1,3 @@
 {% from "_icones.html" import icone %}
+{% if oob_pendencias %}{% include "importar/_pendencias_faturas.html" %}{% endif %}
 {% if erro %}<div class="alerta erro proposta" role="alert">{{ icone("x-circle", 18) }}<span>{{ erro }}</span></div>{% else %}<div class="proposta confirmada">{{ icone("check-circle", 18) }}<span>{{ mensagem or "Casamento confirmado." }}</span></div>{% endif %}

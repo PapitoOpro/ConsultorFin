@@ -303,3 +303,16 @@ def test_erro_da_pagina_nao_abre_o_bloco(tmp_path: Path) -> None:
     for cli in _cliente(caminho):
         html = cli.get("/importar?reenviar=1").text  # página com mensagem de erro própria
         assert 'id="faturas-pagamentos"' not in html
+
+
+def test_desfazer_no_resultado_atualiza_contagem_de_pendencias(tmp_path: Path) -> None:
+    caminho, ids = _db(tmp_path, _so_fatura)
+    for cli in _cliente(caminho):
+        html = _importar_csv(cli, ids["cc"], "09/10/2026;PAGAMENTO DE FATURA;-300,00\n")
+        assert 'id="pendencias-faturas"' in html and "precisa de você" not in html
+        assert 'name="retorno" value="resultado"' in html
+        r = cli.post("/importar/fatura-pagamento/desfazer",
+                     data={"fatura_id": ids["fid"], "retorno": "resultado"})
+        assert "voltou a pendente" in r.text
+        assert 'id="pendencias-faturas" hx-swap-oob="true"' in r.text
+        assert "1 pendência de fatura precisa de você" in r.text

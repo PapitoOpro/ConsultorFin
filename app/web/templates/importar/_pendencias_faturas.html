@@ -1,0 +1,4 @@
+{% from "_macros.html" import alerta %}
+<div id="pendencias-faturas"{% if oob_pendencias %} hx-swap-oob="true"{% endif %}>{% if n_pendencias %}
+  {% call alerta() %}{{ n_pendencias }} {{ "pendência de fatura precisa" if n_pendencias == 1 else "pendências de fatura precisam" }} de você. <a href="/importar#faturas-pagamentos">Ver Faturas e pagamentos</a>{% endcall %}
+{% endif %}</div>

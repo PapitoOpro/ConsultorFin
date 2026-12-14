@@ -393,7 +393,8 @@ def _resultado_pagamento(request: Request, con: Any, retorno: str, acao: str, me
                          falha: str, executar: Any) -> HTMLResponse:
     """Casar/desfazer pagamento de fatura pela tela Importar. Erros voltam no fragmento, com
     status 200 (o HTMX só troca em 2xx). retorno "bloco": devolve o bloco Faturas e pagamentos
-    inteiro, recalculado (um pagamento casado some das outras faturas); senão, só a linha."""
+    inteiro, recalculado (um pagamento casado some das outras faturas); "resultado": a linha e
+    a contagem de pendências do resultado da importação; senão, só a linha."""
     erro: str | None = None
     try:
         executar()
@@ -408,6 +409,10 @@ def _resultado_pagamento(request: Request, con: Any, retorno: str, acao: str, me
         return _render(request, "_faturas_pagamentos.html",
                        {"bloco_erro": erro, "bloco_mensagem": ctx["mensagem"],
                         "pendencias": _pendencias(request, con)})
+    if retorno == "resultado":  # atualiza a contagem de pendências do resultado (HTMX oob)
+        pend = _pendencias(request, con)
+        ctx |= {"oob_pendencias": pend is not None,
+                "n_pendencias": 0 if pend is None else len(pend.faturas) + len(pend.pagamentos)}
     return _render(request, "_casamento_resultado.html", ctx)
 
 
