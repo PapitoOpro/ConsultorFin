@@ -225,14 +225,14 @@ def recusado(con: sqlite3.Connection, fatura_id: int, lancamento_id: int) -> boo
                        (fatura_id, lancamento_id)).fetchone() is not None
 
 
-def a_pagar_ate(con: sqlite3.Connection, venc_max: str) -> list[sqlite3.Row]:
-    """Faturas com linha lançada, sem pagamento casado e vencimento até venc_max, com o nome
-    da conta-cartão (conta_nome), pelo vencimento."""
+def a_pagar_ate(con: sqlite3.Connection, venc_min: str, venc_max: str) -> list[sqlite3.Row]:
+    """Faturas com linha lançada, sem pagamento casado e vencimento em [venc_min, venc_max],
+    com o nome da conta-cartão (conta_nome), pelo vencimento."""
     return con.execute(
         "SELECT f.*, c.nome AS conta_nome FROM faturas f JOIN contas c ON c.id = f.conta_id"
         " WHERE f.pagamento_lancamento_id IS NULL AND f.lancamento_id IS NOT NULL"
-        " AND f.data_vencimento <= ? ORDER BY f.data_vencimento, f.id",
-        (venc_max,),
+        " AND f.data_vencimento >= ? AND f.data_vencimento <= ? ORDER BY f.data_vencimento, f.id",
+        (venc_min, venc_max),
     ).fetchall()
 
 

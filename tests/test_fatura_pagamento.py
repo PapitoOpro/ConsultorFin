@@ -261,3 +261,9 @@ def test_recusa_nao_impede_outro_pagamento(con: sqlite3.Connection) -> None:
     certo = _pagto(con, cc, "2026-10-10")
     assert pag.casar_automaticamente(con) == [fid]
     assert repo_faturas.obter(con, fid)["pagamento_lancamento_id"] == certo
+
+
+def test_pendencias_omite_fatura_vencida_ha_mais_de_90_dias(con: sqlite3.Connection) -> None:
+    _setup(con)  # vencimento 10/10/2026
+    assert len(pag.pendencias(con, date(2027, 1, 8)).faturas) == 1  # 90 dias
+    assert pag.pendencias(con, date(2027, 1, 9)).faturas == []  # 91 dias
