@@ -700,6 +700,9 @@ tr.fatura-itens > td { padding: 8px 8px 16px 24px; border-left: 3px solid var(--
 .casar-inline button { padding: 3px 10px; font-size: 12px; min-height: 0; }
 .proposta-pagamento .quebra { overflow-wrap: anywhere; }
 .proposta-pagamento { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.fatura-pendente-corpo { flex: 1 1 100%; min-width: 0; display: grid; gap: 8px; }
+.fatura-pendente-corpo p { margin: 0; }
+.fatura-pendente .proposta-pagamento { padding-top: 8px; border-top: 1px solid var(--borda); }
 @media (max-width: 480px) {
   tr.fatura-itens > td { padding: 6px 4px 12px 8px; }
   .fatura-itens-corpo { width: calc(100cqi - 20px); left: 4px; }

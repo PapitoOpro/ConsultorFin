@@ -9,6 +9,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.dominio import busca_diaria, cofre_senhas
 from app.dominio.casamento import confirmar_casamento
+from app.dominio.faturas_pagamento import (
+    Pendencias, confirmar_pagamento, desfazer_pagamento, pendencias,
+)
 from app.dominio.dinheiro import ValorMuitoAlto, para_centavos
 from app.dominio.lancamentos import interpretar_id, opcoes_categorias
 from app.dominio.saldo import ajustar_saldo_inicial, comparar_saldo_informado, conciliar, saldo_inicial_e_estimativa, texto_saldo_informado
@@ -58,7 +61,17 @@ def _pagina_inicial(request: Request, con: Any, erro: str | None = None, aviso: 
         "desfaziveis": importacoes.ids_ultimas_ativas(con),
         "tipos": TIPOS_CONTA, "erro": erro, "aviso": aviso, "fatura": fatura or {},
         "holerite": holerite or {}, "busca": busca_diaria.aviso(con, datetime.now(busca_diaria.FUSO)), "senhas_guardadas": cofre_senhas.listar(con), "faturas_importadas": repo_faturas.listar_importadas(con), "titulares": titulares.listar(con),
-        "titular_padrao": titulares.ultimo_usado(con)}, status)
+        "titular_padrao": titulares.ultimo_usado(con),
+        "pendencias": _pendencias(request, con)}, status)
+
+
+def _pendencias(request: Request, con: Any) -> Pendencias | None:
+    """Bloco Faturas e pagamentos; falha aqui não derruba a tela (bloco omitido)."""
+    try:
+        return pendencias(con, request.app.state.hoje_fn())
+    except Exception as exc:  # noqa: BLE001
+        log.error("event=pendencias_faturas_falhou erro=%s", type(exc).__name__)
+        return None
 
 
 def _ler_upload(arquivo: UploadFile) -> tuple[str, bytes]:
@@ -336,6 +349,40 @@ def casamento(request: Request, con: Any = Depends(get_con), pendente_id: str = 
         return _render(request, "_casamento_resultado.html",
                        {"erro": "Não foi possível confirmar o casamento. Nada foi alterado."}, 500)
     return _render(request, "_casamento_resultado.html", {"erro": None})
+
+
+def _resultado_pagamento(request: Request, acao: str, mensagem: str, falha: str,
+                         executar: Any) -> HTMLResponse:
+    """Casar/desfazer pagamento de fatura pela tela Importar; erros voltam no fragmento."""
+    try:
+        executar()
+    except ValueError as exc:
+        return _render(request, "_casamento_resultado.html", {"erro": str(exc)})
+    except Exception as exc:  # noqa: BLE001 - a transação já fez rollback
+        log.error("event=fatura_pagamento_%s_falhou erro=%s", acao, type(exc).__name__)
+        return _render(request, "_casamento_resultado.html", {"erro": falha}, 500)
+    log.info("event=fatura_pagamento_%s origem=importar", acao)
+    return _render(request, "_casamento_resultado.html", {"erro": None, "mensagem": mensagem})
+
+
+@router.post("/importar/fatura-pagamento/confirmar", response_class=HTMLResponse)
+def fatura_pagamento_confirmar(request: Request, con: Any = Depends(get_con),
+                               fatura_id: str = Form(""),
+                               lancamento_id: str = Form("")) -> HTMLResponse:
+    return _resultado_pagamento(
+        request, "casado", "Pagamento casado: fatura paga.",
+        "Não foi possível casar o pagamento. Nada foi alterado.",
+        lambda: confirmar_pagamento(con, interpretar_id(fatura_id, "Fatura"),
+                                    interpretar_id(lancamento_id)))
+
+
+@router.post("/importar/fatura-pagamento/desfazer", response_class=HTMLResponse)
+def fatura_pagamento_desfazer(request: Request, con: Any = Depends(get_con),
+                              fatura_id: str = Form("")) -> HTMLResponse:
+    return _resultado_pagamento(
+        request, "desfeito", "Pagamento desfeito: a fatura voltou a pendente.",
+        "Não foi possível desfazer o pagamento. Nada foi alterado.",
+        lambda: desfazer_pagamento(con, interpretar_id(fatura_id, "Fatura")))
 
 
 @router.post("/importar/{importacao_id}/desfazer")

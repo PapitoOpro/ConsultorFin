@@ -15,6 +15,7 @@
 {% endblock %}
 {% block conteudo %}
 {% set aba_inicial = "faturas" if (fatura.erro or fatura.token) else "holerites" if holerite.erro else "extratos" %}
+{% include "importar/_faturas_pagamentos.html" %}
 <nav class="abas" role="tablist" aria-label="Tipos de importação">
   <button type="button" role="tab" data-aba="extratos">Extratos</button>
   <button type="button" role="tab" data-aba="faturas">Faturas</button>
@@ -251,6 +252,10 @@
     var hash = location.hash.replace("#", "");
     var porHash = { fatura: "faturas", "fila-faturas": "faturas", "senhas-guardadas": "faturas", holerite: "holerites", investimentos: "investimentos" };
     mostrar(porHash[hash] || inicial);
+    window.addEventListener("hashchange", function () {
+      var aba = porHash[location.hash.replace("#", "")];
+      if (aba) { mostrar(aba); }
+    });
   })();
 </script>
 {% endblock %}

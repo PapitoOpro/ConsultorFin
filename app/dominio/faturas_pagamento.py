@@ -216,13 +216,24 @@ class FaturaCasada:
     valor_centavos: int  # valor da linha do banco (negativo)
 
 
+def _propostas_da_tela(con: Any, fatura_id: int) -> list[PropostaPagamento]:
+    """Propostas da fatura; parcial só de linha marcada como pagamento de fatura (uma compra
+    comum menor que o total não vira candidata a pagamento parcial)."""
+    def serve(p: PropostaPagamento) -> bool:
+        if not p.parcial:
+            return True
+        lanc = repo_lanc.obter(con, p.lancamento_id)
+        return lanc is not None and lanc["tipo"] == "pagamento_fatura"
+    return [p for p in propor_pagamentos(con, fatura_id) if serve(p)]
+
+
 def pendencias(con: Any, hoje: date) -> Pendencias:
     """Faturas a pagar que já podem ter pagamento (vencimento até hoje + 7 dias), com as
     propostas, e pagamentos de fatura dos últimos 90 dias sem fatura proposta para eles."""
     venc_max = (hoje + timedelta(days=JANELA_DIAS)).isoformat()
     faturas = [FaturaPendente(int(f["id"]), str(f["conta_nome"]), str(f["data_vencimento"]),
                               int(f["total_impresso_centavos"]),
-                              propor_pagamentos(con, int(f["id"])))
+                              _propostas_da_tela(con, int(f["id"])))
                for f in repo.a_pagar_ate(con, venc_max)]
     propostos = {p.lancamento_id for f in faturas for p in f.propostas}
     data_min = (hoje - timedelta(days=DIAS_PAGAMENTO_SEM_FATURA)).isoformat()
@@ -254,4 +265,4 @@ def situacao_pagamento(con: Any, fatura_id: int) -> Literal["casado", "escolher"
     fat = _fatura(con, fatura_id)
     if fat["pagamento_lancamento_id"] is not None:
         return "casado"
-    return "escolher" if propor_pagamentos(con, fatura_id) else "aguardando"
+    return "escolher" if _propostas_da_tela(con, fatura_id) else "aguardando"

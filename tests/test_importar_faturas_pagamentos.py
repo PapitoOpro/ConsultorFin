@@ -1,0 +1,129 @@
+"""Tela Importar: casamento fatura × pagamento do banco (dados inventados)."""
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.db import conectar, migrar
+from app.main import create_app
+from tests.test_fatura_pagamento import HOJE, _pagto, _setup
+
+
+def _db(tmp_path: Path, montar) -> tuple[Path, dict[str, int]]:  # type: ignore[no-untyped-def]
+    caminho = tmp_path / "t.db"
+    c = conectar(caminho)
+    try:
+        migrar(c)
+        ids = montar(c)
+        c.commit()
+    finally:
+        c.close()
+    return caminho, ids
+
+
+def _cliente(caminho: Path) -> Iterator[TestClient]:
+    app = create_app(caminho)
+    app.state.hoje_fn = lambda: HOJE
+    with TestClient(app) as c:
+        yield c
+
+
+def _com_dois_pagamentos(c: sqlite3.Connection) -> dict[str, int]:
+    cc, _, fid = _setup(c)
+    return {"fid": fid, "l1": _pagto(c, cc, "2026-10-09"), "l2": _pagto(c, cc, "2026-10-11")}
+
+
+@pytest.fixture
+def db_web(tmp_path: Path) -> tuple[Path, dict[str, int]]:
+    return _db(tmp_path, _com_dois_pagamentos)
+
+
+@pytest.fixture
+def cliente(db_web: tuple[Path, dict[str, int]]) -> Iterator[TestClient]:
+    yield from _cliente(db_web[0])
+
+
+def _pago(caminho: Path, fid: int) -> int | None:
+    c = conectar(caminho)
+    try:
+        return c.execute("SELECT pagamento_lancamento_id FROM faturas WHERE id = ?",
+                         (fid,)).fetchone()[0]
+    finally:
+        c.close()
+
+
+def test_importar_mostra_bloco_com_proposta(cliente: TestClient) -> None:
+    r = cliente.get("/importar")
+    assert r.status_code == 200
+    assert 'id="faturas-pagamentos"' in r.text
+    assert "Fatura Cartao Teste" in r.text and "Casar" in r.text
+
+
+def test_importar_sem_pendencia_nao_mostra_bloco(tmp_path: Path) -> None:
+    caminho, _ = _db(tmp_path, lambda c: {})
+    for cli in _cliente(caminho):
+        assert 'id="faturas-pagamentos"' not in cli.get("/importar").text
+
+
+def test_casar_pela_importar_marca_fatura_paga(cliente: TestClient,
+                                               db_web: tuple[Path, dict[str, int]]) -> None:
+    caminho, ids = db_web
+    r = cliente.post("/importar/fatura-pagamento/confirmar",
+                     data={"fatura_id": ids["fid"], "lancamento_id": ids["l1"]})
+    assert r.status_code == 200 and "Pagamento casado" in r.text
+    assert _pago(caminho, ids["fid"]) == ids["l1"]
+
+
+def test_casar_troca_o_bloco_inteiro_da_fatura(cliente: TestClient) -> None:
+    html = cliente.get("/importar").text
+    assert html.count('hx-target="closest .fatura-pendente"') == 2  # um botão por proposta
+
+
+def test_casar_duas_vezes_mostra_erro_na_linha(cliente: TestClient,
+                                               db_web: tuple[Path, dict[str, int]]) -> None:
+    _, ids = db_web
+    cliente.post("/importar/fatura-pagamento/confirmar",
+                 data={"fatura_id": ids["fid"], "lancamento_id": ids["l1"]})
+    r = cliente.post("/importar/fatura-pagamento/confirmar",
+                     data={"fatura_id": ids["fid"], "lancamento_id": ids["l2"]})
+    assert r.status_code == 200 and "já está paga" in r.text
+
+
+def test_casar_com_id_invalido_mostra_erro(cliente: TestClient) -> None:
+    r = cliente.post("/importar/fatura-pagamento/confirmar",
+                     data={"fatura_id": "abc", "lancamento_id": "1"})
+    assert r.status_code == 200 and "alerta erro" in r.text
+
+
+def test_desfazer_pela_importar(cliente: TestClient,
+                                db_web: tuple[Path, dict[str, int]]) -> None:
+    caminho, ids = db_web
+    cliente.post("/importar/fatura-pagamento/confirmar",
+                 data={"fatura_id": ids["fid"], "lancamento_id": ids["l1"]})
+    r = cliente.post("/importar/fatura-pagamento/desfazer", data={"fatura_id": ids["fid"]})
+    assert r.status_code == 200 and "voltou a pendente" in r.text
+    assert _pago(caminho, ids["fid"]) is None
+
+
+def test_pagamento_sem_fatura_aparece_escapado(tmp_path: Path) -> None:
+    def montar(c: sqlite3.Connection) -> dict[str, int]:
+        cc, _, _ = _setup(c)
+        lid = _pagto(c, cc, "2026-08-01", valor=-12345)
+        c.execute("UPDATE lancamentos SET descricao = '<b>FATURA X</b>' WHERE id = ?", (lid,))
+        return {}
+    caminho, _ = _db(tmp_path, montar)
+    for cli in _cliente(caminho):
+        html = cli.get("/importar").text
+        assert "&lt;b&gt;FATURA X&lt;/b&gt;" in html and "<b>FATURA X</b>" not in html
+        assert "Sem fatura importada" in html
+
+
+def test_falha_nas_pendencias_nao_derruba_importar(cliente: TestClient,
+                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*_: object) -> None:
+        raise RuntimeError("x")
+    monkeypatch.setattr("app.web.rotas.importar.pendencias", boom)
+    r = cliente.get("/importar")
+    assert r.status_code == 200 and 'id="faturas-pagamentos"' not in r.text

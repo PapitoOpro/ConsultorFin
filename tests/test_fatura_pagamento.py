@@ -223,3 +223,17 @@ def test_detalhar_casadas_e_situacao(con: sqlite3.Connection) -> None:
     assert (c.pagamento_data, c.valor_centavos) == ("2026-10-09", -30000)
     with pytest.raises(pag.FaturaNaoEncontrada):
         pag.situacao_pagamento(con, 999999)
+
+
+def test_pendencias_parcial_so_de_pagamento_de_fatura(con: sqlite3.Connection) -> None:
+    cc, _, _ = _setup(con)
+    _pagto(con, cc, "2026-10-09", valor=-1995, tipo="saida")  # compra comum: não é parcial
+    parcial = _pagto(con, cc, "2026-10-10", valor=-10000)
+    [f] = pag.pendencias(con, HOJE).faturas
+    assert [(p.lancamento_id, p.parcial) for p in f.propostas] == [(parcial, True)]
+
+
+def test_situacao_ignora_compra_comum_como_parcial(con: sqlite3.Connection) -> None:
+    cc, _, fid = _setup(con)
+    _pagto(con, cc, "2026-10-09", valor=-1995, tipo="saida")
+    assert pag.situacao_pagamento(con, fid) == "aguardando"
