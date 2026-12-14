@@ -237,3 +237,27 @@ def test_situacao_ignora_compra_comum_como_parcial(con: sqlite3.Connection) -> N
     cc, _, fid = _setup(con)
     _pagto(con, cc, "2026-10-09", valor=-1995, tipo="saida")
     assert pag.situacao_pagamento(con, fid) == "aguardando"
+
+
+def test_desfazer_impede_recasar_automaticamente(con: sqlite3.Connection) -> None:
+    cc, _, fid = _setup(con)
+    lid = _pagto(con, cc, "2026-10-09")
+    assert pag.casar_automaticamente(con) == [fid]
+    pag.desfazer_pagamento(con, fid)
+    assert pag.casar_automaticamente(con) == []  # o dono desfez: não casa de novo sozinho
+    assert repo_faturas.obter(con, fid)["pagamento_lancamento_id"] is None
+    assert [p.lancamento_id for p in pag.propor_pagamentos(con, fid)] == [lid]  # segue proposto
+    pag.confirmar_pagamento(con, fid, lid)  # e pode ser casado à mão
+    assert repo_faturas.obter(con, fid)["pagamento_lancamento_id"] == lid
+
+
+def test_recusa_nao_impede_outro_pagamento(con: sqlite3.Connection) -> None:
+    cc, _, fid = _setup(con)
+    errado = _pagto(con, cc, "2026-10-09")
+    pag.confirmar_pagamento(con, fid, errado)
+    pag.desfazer_pagamento(con, fid)
+    con.execute("DELETE FROM lancamentos WHERE id = ?", (errado,))  # recusa some junto
+    con.commit()
+    certo = _pagto(con, cc, "2026-10-10")
+    assert pag.casar_automaticamente(con) == [fid]
+    assert repo_faturas.obter(con, fid)["pagamento_lancamento_id"] == certo

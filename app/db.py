@@ -619,11 +619,21 @@ def _migracao_20(con: sqlite3.Connection) -> None:
     con.execute("CREATE INDEX idx_inv_movimentacoes_data ON inv_movimentacoes(data)")
 
 
+def _migracao_21(con: sqlite3.Connection) -> None:
+    """Pares fatura x pagamento desfeitos pelo dono: o casamento automático não os refaz."""
+    con.execute(
+        "CREATE TABLE faturas_pagamentos_recusados ("
+        " fatura_id INTEGER NOT NULL REFERENCES faturas(id) ON DELETE CASCADE,"
+        " lancamento_id INTEGER NOT NULL REFERENCES lancamentos(id) ON DELETE CASCADE,"
+        " PRIMARY KEY (fatura_id, lancamento_id))")
+
+
 MIGRACOES: list[Callable[[sqlite3.Connection], None]] = [
     _migracao_1, _migracao_2, _migracao_3, _migracao_4, _migracao_5, _migracao_6,
     _migracao_7, _migracao_8, _migracao_9, _migracao_10, _migracao_11, _migracao_12,
     _migracao_13, _migracao_14, _migracao_15,
     _migracao_16, _migracao_17, _migracao_18, _migracao_19, _migracao_20,
+    _migracao_21,
 ]
 
 

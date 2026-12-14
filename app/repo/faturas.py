@@ -213,6 +213,18 @@ def a_pagar(con: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def registrar_recusa(con: sqlite3.Connection, fatura_id: int, lancamento_id: int) -> None:
+    """Guarda o par desfeito pelo dono (idempotente)."""
+    con.execute("INSERT OR IGNORE INTO faturas_pagamentos_recusados (fatura_id, lancamento_id)"
+                " VALUES (?, ?)", (fatura_id, lancamento_id))
+
+
+def recusado(con: sqlite3.Connection, fatura_id: int, lancamento_id: int) -> bool:
+    return con.execute("SELECT 1 FROM faturas_pagamentos_recusados"
+                       " WHERE fatura_id = ? AND lancamento_id = ?",
+                       (fatura_id, lancamento_id)).fetchone() is not None
+
+
 def a_pagar_ate(con: sqlite3.Connection, venc_max: str) -> list[sqlite3.Row]:
     """Faturas com linha lançada, sem pagamento casado e vencimento até venc_max, com o nome
     da conta-cartão (conta_nome), pelo vencimento."""

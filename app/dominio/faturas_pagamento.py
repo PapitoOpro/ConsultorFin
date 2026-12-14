@@ -141,8 +141,8 @@ def casar_automaticamente(con: Any) -> list[int]:
     casadas: list[int] = []
     for fat in repo.a_pagar(con):
         props = propor_pagamentos(con, int(fat["id"]), parciais=False)
-        if len(props) != 1:
-            continue
+        if len(props) != 1 or repo.recusado(con, int(fat["id"]), props[0].lancamento_id):
+            continue  # ambíguo, ou o dono já desfez este par
         lanc = repo_lanc.obter(con, props[0].lancamento_id)
         if lanc is None:
             continue
@@ -166,7 +166,8 @@ def casar_automaticamente(con: Any) -> list[int]:
 
 
 def desfazer_pagamento(con: Any, fatura_id: int) -> None:
-    """Fatura volta a pendente; o pagamento do banco volta a contar como gasto."""
+    """Fatura volta a pendente; o pagamento do banco volta a contar como gasto. O par fica
+    registrado como recusado: o casamento automático não o refaz (à mão, continua possível)."""
     with _escrita(con):
         fat = _fatura(con, fatura_id)
         if fat["pagamento_lancamento_id"] is None:
@@ -175,6 +176,7 @@ def desfazer_pagamento(con: Any, fatura_id: int) -> None:
             repo_lanc.definir_compensacao_fatura(con, int(fat["lancamento_id"]), None)
             repo_lanc.definir_valor_fatura(con, int(fat["lancamento_id"]),
                                            -int(fat["total_impresso_centavos"]))
+        repo.registrar_recusa(con, fatura_id, int(fat["pagamento_lancamento_id"]))
         repo.marcar_pagamento(con, fatura_id, None)
 
 
