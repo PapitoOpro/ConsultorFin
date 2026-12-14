@@ -193,9 +193,12 @@ def _aviso_fatura_importada(con: Any, texto: str) -> dict[str, str] | None:
     try:
         fid = interpretar_id(texto, "Fatura")
         situacao = situacao_pagamento(con, fid)
+        fat = repo_faturas.obter(con, fid)
     except (ValueError, FaturaNaoEncontrada):
         return None
-    fat = repo_faturas.obter(con, fid)
+    except Exception as exc:  # noqa: BLE001 - a fatura já foi gravada: a tela não pode cair
+        log.error("event=aviso_fatura_falhou erro=%s", type(exc).__name__)
+        return None
     if fat is None:
         return None
     return {"texto": TEXTOS_SITUACAO[situacao],
@@ -357,12 +360,15 @@ def confirmar(request: Request, con: Any = Depends(get_con), token: str = Form("
                 if ctx["informado"] is not None:
                     ctx["texto_informado"] = texto_saldo_informado(ctx["informado"], leitura.periodo[1])
             ctx["propostas"] = propostas_com_detalhes(con, conta, resumo.importacao_id)
+        except Exception as exc:  # noqa: BLE001
+            log.error("event=conferencia_falhou erro=%s", type(exc).__name__)
+            ctx["falha_conferencia"] = True
+        try:  # independente da conferência: o casamento automático já foi gravado
             ctx["casadas"] = detalhar_casadas(con, resumo.faturas_casadas)
             pend = pendencias(con, request.app.state.hoje_fn())
             ctx["n_pendencias"] = len(pend.faturas) + len(pend.pagamentos)
         except Exception as exc:  # noqa: BLE001
-            log.error("event=conferencia_falhou erro=%s", type(exc).__name__)
-            ctx["falha_conferencia"] = True
+            log.error("event=pendencias_faturas_falhou erro=%s", type(exc).__name__)
         return _render(request, "resultado.html", ctx)
     except ErroImportacao as e:
         return _pagina_inicial(request, con, erro=e.mensagem, status=e.status)

@@ -201,3 +201,34 @@ def test_get_importar_com_fatura_importada_mostra_situacao(
 def test_fatura_importada_invalida_ignora(cliente: TestClient, valor: str) -> None:
     r = cliente.get(f"/importar?fatura_importada={valor}")
     assert r.status_code == 200 and "Fatura importada" not in r.text
+
+
+def _falha(*_: object, **__: object) -> None:
+    raise RuntimeError("x")
+
+
+def test_resultado_mostra_casada_mesmo_se_conciliacao_falha(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    caminho, ids = _db(tmp_path, _so_fatura)
+    monkeypatch.setattr("app.web.rotas.importar.conciliar", _falha)
+    for cli in _cliente(caminho):
+        html = _importar_csv(cli, ids["cc"], "09/10/2026;PAGAMENTO DE FATURA;-300,00\n")
+        assert "casada com o pagamento de 09/10/2026" in html
+
+
+def test_falha_nas_pendencias_do_resultado_nao_acusa_saldo(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    caminho, ids = _db(tmp_path, _so_fatura)
+    monkeypatch.setattr("app.web.rotas.importar.pendencias", _falha)
+    for cli in _cliente(caminho):
+        html = _importar_csv(cli, ids["cc"], "09/10/2026;PAGAMENTO DE FATURA;-300,00\n")
+        assert "não foi possível conferir o saldo" not in html
+        assert "casada com o pagamento de 09/10/2026" in html
+
+
+def test_falha_no_aviso_da_fatura_nao_derruba_importar(
+        cliente: TestClient, db_web: tuple[Path, dict[str, int]],
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.web.rotas.importar.situacao_pagamento", _falha)
+    r = cliente.get(f"/importar?fatura_importada={db_web[1]['fid']}")
+    assert r.status_code == 200 and "Fatura importada" not in r.text
