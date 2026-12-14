@@ -54,6 +54,29 @@ def fatura_existente(con: sqlite3.Connection, cartao_final: str, vencimento: str
     ).fetchone() is not None
 
 
+def obter_por_hash(con: sqlite3.Connection, pdf_hash: str) -> sqlite3.Row | None:
+    """Mesmo PDF já na fila; a pulada/importada tem preferência sobre a pendente."""
+    return con.execute(
+        "SELECT * FROM fila_faturas WHERE pdf_hash = ?"
+        " ORDER BY estado = 'pendente', id LIMIT 1",
+        (pdf_hash,),
+    ).fetchone()
+
+
+def atualizar_anexo(con: sqlite3.Connection, item_id: int, anexo_id: str) -> None:
+    con.execute("UPDATE fila_faturas SET anexo_id = ? WHERE id = ?", (anexo_id, item_id))
+
+
+def pendentes_repetidas(con: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Pendentes cujo PDF já está em outra linha pulada/importada ou numa pendente mais antiga."""
+    return con.execute(
+        "SELECT p.* FROM fila_faturas p WHERE p.estado = 'pendente' AND EXISTS ("
+        " SELECT 1 FROM fila_faturas o WHERE o.pdf_hash = p.pdf_hash AND o.id <> p.id"
+        " AND (o.estado <> 'pendente' OR o.id < p.id))"
+        " ORDER BY p.id"
+    ).fetchall()
+
+
 def obter_por_origem(con: sqlite3.Connection, gmail_msg_id: str, anexo_id: str) -> sqlite3.Row | None:
     return con.execute(
         "SELECT * FROM fila_faturas WHERE gmail_msg_id = ? AND anexo_id = ?",

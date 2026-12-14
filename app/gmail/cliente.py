@@ -40,9 +40,15 @@ class ErroGmail(Exception):
 
 @dataclass(frozen=True)
 class Anexo:
-    id: str
+    id: str  # attachmentId: o Gmail gera um novo a cada consulta (serve só para baixar)
     nome: str
     tamanho: int
+    parte: str = ""  # partId: posição fixa na mensagem
+
+    @property
+    def chave(self) -> str:
+        """Identifica o anexo entre buscas (o attachmentId não serve para isso)."""
+        return f"parte:{self.parte}" if self.parte else self.id
 
 
 @dataclass(frozen=True)
@@ -77,7 +83,8 @@ def _anexos(parte: dict[str, Any]) -> list[Anexo]:
     corpo = parte.get("body") or {}
     nome = parte.get("filename") or ""
     if nome and corpo.get("attachmentId"):
-        achados.append(Anexo(str(corpo["attachmentId"]), str(nome), int(corpo.get("size") or 0)))
+        achados.append(Anexo(str(corpo["attachmentId"]), str(nome), int(corpo.get("size") or 0),
+                             str(parte.get("partId") or "")))
     for filha in parte.get("parts") or []:
         achados.extend(_anexos(filha))
     return achados

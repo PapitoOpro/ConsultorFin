@@ -94,9 +94,30 @@ def expirar(con: sqlite3.Connection, agora: datetime, dir_fila: Path) -> int:
     return len(itens)
 
 
+def remover_repetidas(con: sqlite3.Connection, dir_fila: Path) -> int:
+    """Pendentes com o mesmo PDF de outra linha (pulada, importada ou pendente mais antiga) saem."""
+    itens = repo.pendentes_repetidas(con)
+    for item in itens:
+        repo.excluir(con, int(item["id"]))
+        descartar_pdf(dir_fila, int(item["id"]))
+    con.commit()
+    if itens:
+        log.info("event=fila_repetidas_removidas total=%d", len(itens))
+    return len(itens)
+
+
+def _recuperar_pdf(dir_fila: Path, item: sqlite3.Row, dados: bytes) -> bool:
+    """Regrava o PDF de uma pendente que o perdeu; True se regravou."""
+    if item["estado"] != "pendente" or _caminho(dir_fila, int(item["id"])).exists():
+        return False
+    _gravar_pdf(dir_fila, int(item["id"]), dados)
+    return True
+
+
 def buscar_para_fila(con: sqlite3.Connection, cliente: ClienteBusca, de: date, ate: date,
                      agora: datetime, dir_fila: Path) -> ResumoBusca:
     expirar(con, agora, dir_fila)
+    remover_repetidas(con, dir_fila)
     remetentes = carregar_remetentes()
     termos = tuple(dict.fromkeys(t for r in remetentes for t in r.contem))
     mensagens = cliente.buscar(de, ate, config.LIMITE_MENSAGENS_GMAIL, remetentes_termos=termos)
@@ -114,7 +135,7 @@ def buscar_para_fila(con: sqlite3.Connection, cliente: ClienteBusca, de: date, a
             if not anexo.nome.lower().endswith(".pdf") or anexo.tamanho > config.LIMITE_PDF_BYTES:
                 ignoradas += 1
                 continue
-            existente = repo.obter_por_origem(con, msg.id, anexo.id)
+            existente = repo.obter_por_origem(con, msg.id, anexo.chave)
             if existente is not None:
                 if (existente["estado"] == "pendente"
                         and not _caminho(dir_fila, int(existente["id"])).exists()):
@@ -129,11 +150,21 @@ def buscar_para_fila(con: sqlite3.Connection, cliente: ClienteBusca, de: date, a
             if not dados.startswith(_MAGICA) or len(dados) > config.LIMITE_PDF_BYTES:
                 ignoradas += 1
                 continue
+            pdf_hash = hashlib.sha256(dados).hexdigest()
+            mesmo_pdf = repo.obter_por_hash(con, pdf_hash)
+            if mesmo_pdf is not None:  # já visto (linhas antigas guardavam o attachmentId)
+                if mesmo_pdf["gmail_msg_id"] == msg.id:
+                    repo.atualizar_anexo(con, int(mesmo_pdf["id"]), anexo.chave)
+                    con.commit()
+                if _recuperar_pdf(dir_fila, mesmo_pdf, dados):
+                    recuperadas += 1
+                else:
+                    na_fila += 1
+                continue
             item_id = repo.inserir(
-                con, gmail_msg_id=msg.id, anexo_id=anexo.id, emissor=cand.emissor,
+                con, gmail_msg_id=msg.id, anexo_id=anexo.chave, emissor=cand.emissor,
                 cartao_final=cand.cartao_final, vencimento=cand.vencimento,
-                pdf_hash=hashlib.sha256(dados).hexdigest(),
-                agora=agora.isoformat(timespec="seconds"))
+                pdf_hash=pdf_hash, agora=agora.isoformat(timespec="seconds"))
             if item_id is None:
                 na_fila += 1
                 continue

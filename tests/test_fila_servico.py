@@ -94,6 +94,57 @@ def test_busca_repetida_nao_duplica_nem_rebaixa_estado(con, tmp_path) -> None:
     assert repo.obter(con, int(item["id"]))["estado"] == "pulada"
 
 
+def test_pulada_nao_volta_quando_gmail_troca_attachment_id(con, tmp_path) -> None:
+    """O Gmail devolve um attachmentId novo a cada consulta; o partId não muda."""
+    cli = ClienteFalso([_msg(anexos=(Anexo("a1", "f.pdf", 100, "1"),))], {"a1": PDF, "a2": PDF})
+    _buscar(con, cli, tmp_path)
+    item = repo.listar_pendentes(con)[0]
+    repo.definir_estado(con, int(item["id"]), "pulada")
+    con.commit()
+    cli.mensagens = [_msg(anexos=(Anexo("a2", "f.pdf", 100, "1"),))]
+    r = _buscar(con, cli, tmp_path)
+    assert (r.novas, r.ja_na_fila) == (0, 1)
+    assert cli.baixados == ["a1"]
+    assert repo.listar_pendentes(con) == []
+
+
+def test_linha_antiga_com_attachment_id_casa_pelo_hash_e_e_corrigida(con, tmp_path) -> None:
+    item_id = repo.inserir(con, gmail_msg_id="m1", anexo_id="antigo", emissor="Nubank",
+                           cartao_final=None, vencimento=None,
+                           pdf_hash=hashlib.sha256(PDF).hexdigest(), agora="2026-11-01T10:00:00")
+    repo.definir_estado(con, item_id, "pulada")
+    con.commit()
+    cli = ClienteFalso([_msg(anexos=(Anexo("novo", "f.pdf", 100, "1"),))], {"novo": PDF})
+    r = _buscar(con, cli, tmp_path)
+    assert (r.novas, r.ja_na_fila) == (0, 1)
+    assert repo.listar_pendentes(con) == []
+    assert repo.obter(con, item_id)["anexo_id"] == "parte:1"
+    _buscar(con, cli, tmp_path)
+    assert cli.baixados == ["novo"]  # na segunda busca casa pela chave, sem baixar
+
+
+def test_pendentes_repetidas_saem_da_fila(con, tmp_path) -> None:
+    h = hashlib.sha256(PDF).hexdigest()
+
+    def mk(anexo: str) -> int:
+        i = repo.inserir(con, gmail_msg_id="m1", anexo_id=anexo, emissor="Nubank",
+                         cartao_final=None, vencimento=None, pdf_hash=h,
+                         agora="2026-11-02T10:00:00")
+        (tmp_path / f"{i}.pdf").write_bytes(PDF)
+        return i
+
+    primeira, segunda, terceira = mk("x1"), mk("x2"), mk("x3")
+    con.commit()
+    assert svc.remover_repetidas(con, tmp_path) == 2
+    assert [int(i["id"]) for i in repo.listar_pendentes(con)] == [primeira]
+    repo.definir_estado(con, primeira, "pulada")
+    mk("x4")
+    con.commit()
+    assert svc.remover_repetidas(con, tmp_path) == 1
+    assert repo.listar_pendentes(con) == []
+    assert not (tmp_path / f"{segunda}.pdf").exists() and not (tmp_path / f"{terceira}.pdf").exists()
+
+
 def test_ja_importada_por_hash(con, tmp_path) -> None:
     _fatura(con, _conta(con), hashlib.sha256(PDF).hexdigest(), "9999", "2026-01-10")
     r = _buscar(con, ClienteFalso([_msg()], {"a1": PDF}), tmp_path)

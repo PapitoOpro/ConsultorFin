@@ -58,7 +58,7 @@ class Falso:
                     ],
                     "parts": [
                         {"filename": "", "body": {"size": 5}},
-                        {"filename": "f.pdf", "body": {"attachmentId": "att1", "size": 123}},
+                        {"partId": "1", "filename": "f.pdf", "body": {"attachmentId": "att1", "size": 123}},
                     ],
                 },
             }
@@ -74,7 +74,7 @@ def test_buscar_monta_query_e_limita_a_50(tmp_path: Path) -> None:
     assert qs["q"] == ["has:attachment filename:pdf after:1790823600 before:1793502000"]
     assert qs["maxResults"] == ["50"]
     assert len(msgs) == 50
-    assert msgs[0] == Mensagem("m0", "Banco <a@banco.exemplo.com>", "Fatura", "trecho ficticio", (Anexo("att1", "f.pdf", 123),))
+    assert msgs[0] == Mensagem("m0", "Banco <a@banco.exemplo.com>", "Fatura", "trecho ficticio", (Anexo("att1", "f.pdf", 123, "1"),))
 
 
 def test_query_com_remetentes_e_sanitizacao(tmp_path: Path) -> None:

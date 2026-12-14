@@ -34,6 +34,7 @@ def _sem_cache(resp: Response) -> Response:
 def _sincronizar(con: Any) -> None:
     """Itens cujo PDF já foi importado pelo fluxo normal saem da fila; expirados também."""
     dominio.expirar(con, datetime.now(), config.DIR_FILA)
+    dominio.remover_repetidas(con, config.DIR_FILA)
     for item in repo.listar_pendentes(con):
         if repo.hash_ja_importado(con, item["pdf_hash"]):
             repo.definir_estado(con, int(item["id"]), "importada")
