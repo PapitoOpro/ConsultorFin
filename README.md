@@ -76,7 +76,7 @@ passar de 3 horas sem atualizar.
 ```bash
 # coletor em /home/ubuntu/hyperliquid (carteira.py, cliente.py, registro.py e .env com HYPERLIQUID_ENDERECO)
 python3 -m venv /home/ubuntu/hyperliquid/.venv
-/home/ubuntu/hyperliquid/.venv/bin/pip install requests python-dotenv
+/home/ubuntu/hyperliquid/.venv/bin/pip install requests python-dotenv rich
 sudo cp deploy/consultorfin-hyperliquid.service deploy/consultorfin-hyperliquid.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now consultorfin-hyperliquid.timer
