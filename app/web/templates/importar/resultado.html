@@ -49,6 +49,27 @@
   {% endif %}
 </section>
 
+{% if casadas or n_pendencias %}
+<section class="painel secao secao-info" aria-label="Faturas">
+  <div class="painel-cabecalho"><div class="painel-titulo"><h2>{{ icone("credit-card", 18) }}Faturas</h2>
+    <p class="subtitulo">Pagamentos do banco casados com a fatura do cartão: deixam de contar como despesa.</p></div></div>
+  {% for c in casadas %}
+  <div class="proposta">
+    <span>{{ icone("check-circle", 16) }} Fatura {{ c.conta_nome }} · venc. {{ c.data_vencimento | data_br }} casada com o pagamento de {{ c.pagamento_data | data_br }} · <span class="valor">{{ (c.valor_centavos | abs) | brl }}</span></span>
+    <form hx-post="/importar/fatura-pagamento/desfazer" hx-target="closest .proposta" hx-swap="outerHTML" hx-indicator="this"
+          method="post" action="/importar/fatura-pagamento/desfazer">
+      <input type="hidden" name="fatura_id" value="{{ c.fatura_id }}">
+      <button type="submit" class="secundario">{{ icone("undo", 16) }}Desfazer</button>
+      <span class="spinner" aria-hidden="true"></span>
+    </form>
+  </div>
+  {% endfor %}
+  {% if n_pendencias %}
+  {% call alerta() %}{{ n_pendencias }} {{ "pendência de fatura precisa" if n_pendencias == 1 else "pendências de fatura precisam" }} de você. <a href="/importar#faturas-pagamentos">Ver Faturas e pagamentos</a>{% endcall %}
+  {% endif %}
+</section>
+{% endif %}
+
 {% if propostas %}
 <section class="painel secao secao-info" aria-label="Propostas de casamento">
   <div class="painel-cabecalho"><div class="painel-titulo"><h2>{{ icone("arrow-left-right", 18) }}Propostas de casamento</h2>

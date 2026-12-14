@@ -1,4 +1,5 @@
 """Tela Importar: casamento fatura × pagamento do banco (dados inventados)."""
+import re
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -127,3 +128,48 @@ def test_falha_nas_pendencias_nao_derruba_importar(cliente: TestClient,
     monkeypatch.setattr("app.web.rotas.importar.pendencias", boom)
     r = cliente.get("/importar")
     assert r.status_code == 200 and 'id="faturas-pagamentos"' not in r.text
+
+
+MAPA = {"mapa_data": "Dia", "mapa_descricao": "Histórico", "mapa_valor": "Quanto"}
+
+
+def _importar_csv(cli: TestClient, conta: int, linhas: str) -> str:
+    csv = ("Dia;Histórico;Quanto\n" + linhas).encode("utf-8")
+    r = cli.post("/importar/previa", files={"arquivo": ("e.csv", csv)},
+                 data={"conta_id": str(conta), **MAPA})
+    m = re.search(r'name="token" value="([^"]+)"', r.text)
+    assert m, r.text
+    r = cli.post("/importar/confirmar", data={"token": m.group(1), "conta_id": str(conta), **MAPA})
+    assert r.status_code == 200
+    return r.text
+
+
+def _so_fatura(c: sqlite3.Connection) -> dict[str, int]:
+    cc, _, fid = _setup(c)
+    return {"cc": cc, "fid": fid}
+
+
+def test_resultado_extrato_lista_fatura_casada(tmp_path: Path) -> None:
+    caminho, ids = _db(tmp_path, _so_fatura)
+    for cli in _cliente(caminho):
+        html = _importar_csv(cli, ids["cc"], "09/10/2026;PAGAMENTO DE FATURA;-300,00\n")
+        assert "casada com o pagamento de 09/10/2026" in html
+        assert 'action="/importar/fatura-pagamento/desfazer"' in html
+    assert _pago(caminho, ids["fid"]) is not None
+
+
+def test_resultado_extrato_aponta_pendencias(tmp_path: Path) -> None:
+    caminho, ids = _db(tmp_path, _so_fatura)
+    for cli in _cliente(caminho):
+        html = _importar_csv(cli, ids["cc"], "09/10/2026;PAGAMENTO DE FATURA;-300,00\n"
+                                             "11/10/2026;PAGAMENTO DE FATURA;-300,00\n")
+        assert "precisa de você" in html and 'href="/importar#faturas-pagamentos"' in html
+        assert "casada com o pagamento" not in html
+
+
+def test_resultado_extrato_sem_fatura_nao_mostra_secao(tmp_path: Path) -> None:
+    from app.repo.contas import criar_conta
+    caminho, ids = _db(tmp_path, lambda c: {"cc": criar_conta(c, "Corrente Teste", "corrente")})
+    for cli in _cliente(caminho):
+        html = _importar_csv(cli, ids["cc"], "20/10/2026;PIX INVENTADO;-12,00\n")
+        assert 'aria-label="Faturas"' not in html
