@@ -1,7 +1,7 @@
 """Casamento do pagamento bancário (tipo 'pagamento_fatura') com a fatura importada."""
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from app.dominio.faturas import RegistroNaoEncontrado, _escrita
 from app.repo import contas as repo_contas
@@ -9,6 +9,7 @@ from app.repo import faturas as repo
 from app.repo import lancamentos as repo_lanc
 
 JANELA_DIAS = 7
+DIAS_PAGAMENTO_SEM_FATURA = 90  # pagamentos sem fatura mais antigos saem da tela Importar
 
 
 class PagamentoInvalido(ValueError):
@@ -175,3 +176,82 @@ def desfazer_pagamento(con: Any, fatura_id: int) -> None:
             repo_lanc.definir_valor_fatura(con, int(fat["lancamento_id"]),
                                            -int(fat["total_impresso_centavos"]))
         repo.marcar_pagamento(con, fatura_id, None)
+
+
+@dataclass(frozen=True)
+class FaturaPendente:
+    """Fatura a pagar e os pagamentos do banco que poderiam quitá-la."""
+    fatura_id: int
+    conta_nome: str
+    data_vencimento: str
+    total_centavos: int
+    propostas: list[PropostaPagamento]
+
+
+@dataclass(frozen=True)
+class PagamentoSemFatura:
+    """Pagamento de fatura do banco sem fatura importada para casar."""
+    lancamento_id: int
+    data: str
+    descricao: str  # texto externo: sempre escapar
+    valor_centavos: int
+
+
+@dataclass(frozen=True)
+class Pendencias:
+    faturas: list[FaturaPendente]
+    pagamentos: list[PagamentoSemFatura]
+
+    @property
+    def vazio(self) -> bool:
+        return not self.faturas and not self.pagamentos
+
+
+@dataclass(frozen=True)
+class FaturaCasada:
+    fatura_id: int
+    conta_nome: str
+    data_vencimento: str
+    pagamento_data: str
+    valor_centavos: int  # valor da linha do banco (negativo)
+
+
+def pendencias(con: Any, hoje: date) -> Pendencias:
+    """Faturas a pagar que já podem ter pagamento (vencimento até hoje + 7 dias), com as
+    propostas, e pagamentos de fatura dos últimos 90 dias sem fatura proposta para eles."""
+    venc_max = (hoje + timedelta(days=JANELA_DIAS)).isoformat()
+    faturas = [FaturaPendente(int(f["id"]), str(f["conta_nome"]), str(f["data_vencimento"]),
+                              int(f["total_impresso_centavos"]),
+                              propor_pagamentos(con, int(f["id"])))
+               for f in repo.a_pagar_ate(con, venc_max)]
+    propostos = {p.lancamento_id for f in faturas for p in f.propostas}
+    data_min = (hoje - timedelta(days=DIAS_PAGAMENTO_SEM_FATURA)).isoformat()
+    pagamentos = [PagamentoSemFatura(int(r["id"]), str(r["data"]), str(r["descricao"]),
+                                     int(r["valor_centavos"]))
+                  for r in repo_lanc.pagamentos_fatura_sem_casamento(con, data_min)
+                  if int(r["id"]) not in propostos]
+    return Pendencias(faturas, pagamentos)
+
+
+def detalhar_casadas(con: Any, fatura_ids: list[int]) -> list[FaturaCasada]:
+    """Faturas casadas com o pagamento do banco; ids sem pagamento casado são ignorados."""
+    saida: list[FaturaCasada] = []
+    for fid in fatura_ids:
+        fat = repo.obter(con, fid)
+        if fat is None or fat["pagamento_lancamento_id"] is None:
+            continue
+        lanc = repo_lanc.obter(con, int(fat["pagamento_lancamento_id"]))
+        conta = repo_contas.obter(con, int(fat["conta_id"]))
+        if lanc is None or conta is None:
+            continue
+        saida.append(FaturaCasada(fid, str(conta["nome"]), str(fat["data_vencimento"]),
+                                  str(lanc["data"]), int(lanc["valor_centavos"])))
+    return saida
+
+
+def situacao_pagamento(con: Any, fatura_id: int) -> Literal["casado", "escolher", "aguardando"]:
+    """casado: pagamento já casado; escolher: há pagamento compatível; aguardando: nenhum."""
+    fat = _fatura(con, fatura_id)
+    if fat["pagamento_lancamento_id"] is not None:
+        return "casado"
+    return "escolher" if propor_pagamentos(con, fatura_id) else "aguardando"

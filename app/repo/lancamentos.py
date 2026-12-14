@@ -575,6 +575,20 @@ def pagamentos_fatura_livres(con: sqlite3.Connection, valor_centavos: int, data_
     ).fetchall()
 
 
+def pagamentos_fatura_sem_casamento(con: sqlite3.Connection,
+                                    data_min: str) -> list[sqlite3.Row]:
+    """Pagamentos de fatura compensados de contas não-cartão, a partir de data_min, ainda não
+    casados com nenhuma fatura, pela data."""
+    return con.execute(
+        "SELECT l.* FROM lancamentos l JOIN contas c ON c.id = l.conta_id"
+        " WHERE l.tipo = 'pagamento_fatura' AND l.compensado = 1 AND c.tipo <> 'cartao'"
+        " AND l.data >= ?"
+        " AND NOT EXISTS (SELECT 1 FROM faturas f WHERE f.pagamento_lancamento_id = l.id)"
+        " ORDER BY l.data, l.id",
+        (data_min,),
+    ).fetchall()
+
+
 def existe_pendente_equivalente(con: sqlite3.Connection, conta_id: int, valor_centavos: int,
                                 data_min: str, data_max: str) -> bool:
     """Há lançamento pendente (manual ou recorrente) da conta com o mesmo valor na janela?"""

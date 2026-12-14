@@ -166,3 +166,60 @@ def test_importar_extrato_informa_faturas_casadas(con: sqlite3.Connection) -> No
     cc, _, fid = _setup(con)
     resumo = importar(con, cc, "e.csv", b"e", _Parser(), HOJE)  # type: ignore[arg-type]
     assert resumo.faturas_casadas == [fid]
+
+
+def test_pendencias_lista_fatura_com_propostas(con: sqlite3.Connection) -> None:
+    cc, _, fid = _setup(con)
+    _pagto(con, cc, "2026-10-09")
+    _pagto(con, cc, "2026-10-11")
+    p = pag.pendencias(con, HOJE)
+    assert [f.fatura_id for f in p.faturas] == [fid]
+    assert len(p.faturas[0].propostas) == 2
+    assert (p.faturas[0].conta_nome, p.faturas[0].total_centavos) == ("Cartao Teste", 30000)
+    assert p.pagamentos == []  # já propostos sob a fatura
+    assert not p.vazio
+
+
+def test_pendencias_omite_fatura_que_vence_depois_da_janela(con: sqlite3.Connection) -> None:
+    _setup(con)
+    assert pag.pendencias(con, date(2026, 10, 2)).faturas == []  # 10/10 > 02/10 + 7
+    assert len(pag.pendencias(con, date(2026, 10, 3)).faturas) == 1
+
+
+def test_pendencias_pagamento_sem_fatura_ate_90_dias(con: sqlite3.Connection) -> None:
+    cc, _, _ = _setup(con)
+    recente = _pagto(con, cc, "2026-08-01", valor=-12345)
+    _pagto(con, cc, "2026-07-28", valor=-12345)  # HOJE − 91 dias: fora
+    _pagto(con, cc, "2026-08-02", valor=-12345, tipo="saida")  # saída comum: fora
+    p = pag.pendencias(con, HOJE)
+    assert [x.lancamento_id for x in p.pagamentos] == [recente]
+    assert (p.pagamentos[0].data, p.pagamentos[0].valor_centavos) == ("2026-08-01", -12345)
+
+
+def test_pendencias_saida_comum_segue_proposta_sob_a_fatura(con: sqlite3.Connection) -> None:
+    cc, _, _ = _setup(con)
+    lid = _pagto(con, cc, "2026-10-09", tipo="saida")
+    p = pag.pendencias(con, HOJE)
+    assert [x.lancamento_id for x in p.faturas[0].propostas] == [lid]
+    assert p.pagamentos == []
+
+
+def test_pendencias_vazio_quando_tudo_casado(con: sqlite3.Connection) -> None:
+    cc, _, fid = _setup(con)
+    pag.confirmar_pagamento(con, fid, _pagto(con, cc, "2026-10-09"))
+    assert pag.pendencias(con, HOJE).vazio
+
+
+def test_detalhar_casadas_e_situacao(con: sqlite3.Connection) -> None:
+    cc, _, fid = _setup(con)
+    assert pag.situacao_pagamento(con, fid) == "aguardando"
+    lid = _pagto(con, cc, "2026-10-09")
+    assert pag.situacao_pagamento(con, fid) == "escolher"
+    assert pag.detalhar_casadas(con, [fid]) == []  # ainda não casada
+    pag.confirmar_pagamento(con, fid, lid)
+    assert pag.situacao_pagamento(con, fid) == "casado"
+    [c] = pag.detalhar_casadas(con, [fid])
+    assert (c.fatura_id, c.conta_nome, c.data_vencimento) == (fid, "Cartao Teste", "2026-10-10")
+    assert (c.pagamento_data, c.valor_centavos) == ("2026-10-09", -30000)
+    with pytest.raises(pag.FaturaNaoEncontrada):
+        pag.situacao_pagamento(con, 999999)

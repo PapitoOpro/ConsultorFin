@@ -213,6 +213,17 @@ def a_pagar(con: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def a_pagar_ate(con: sqlite3.Connection, venc_max: str) -> list[sqlite3.Row]:
+    """Faturas com linha lançada, sem pagamento casado e vencimento até venc_max, com o nome
+    da conta-cartão (conta_nome), pelo vencimento."""
+    return con.execute(
+        "SELECT f.*, c.nome AS conta_nome FROM faturas f JOIN contas c ON c.id = f.conta_id"
+        " WHERE f.pagamento_lancamento_id IS NULL AND f.lancamento_id IS NOT NULL"
+        " AND f.data_vencimento <= ? ORDER BY f.data_vencimento, f.id",
+        (venc_max,),
+    ).fetchall()
+
+
 def descasar_pagamentos_da_importacao(con: sqlite3.Connection, importacao_id: int) -> int:
     """Faturas pagas por lançamentos da importação ficam sem pagamento casado."""
     return con.execute(
