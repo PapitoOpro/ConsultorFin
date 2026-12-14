@@ -74,7 +74,8 @@ roda de hora em hora e grava `data/hyperliquid/carteira.json`; a aba só lê ess
 passar de 3 horas sem atualizar.
 
 ```bash
-# coletor em /home/ubuntu/hyperliquid (carteira.py, cliente.py, registro.py e .env com HYPERLIQUID_ENDERECO)
+# coletor: clone do repositório privado hyperliquid-screener (deploy key só leitura) em /home/ubuntu/hyperliquid,
+# com .env (600) contendo HYPERLIQUID_ENDERECO; atualizar = git pull nessa pasta
 python3 -m venv /home/ubuntu/hyperliquid/.venv
 /home/ubuntu/hyperliquid/.venv/bin/pip install requests python-dotenv rich
 sudo cp deploy/consultorfin-hyperliquid.service deploy/consultorfin-hyperliquid.timer /etc/systemd/system/
