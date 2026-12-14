@@ -27,7 +27,7 @@
   <div class="proposta">
     <div class="fatura-pendente-corpo">
       <p>{{ p.data | data_br }} · <span class="quebra">{{ p.descricao }}</span> · <span class="valor">{{ (p.valor_centavos | abs) | brl }}</span></p>
-      <p class="campo-ajuda">{{ icone("info", 12) }} Sem fatura importada: conta como despesa. <a href="#fatura">Enviar a fatura</a></p>
+      <p class="campo-ajuda">{{ icone("info", 12) }} Nenhuma fatura a pagar combina com este pagamento: ele conta como despesa. Se a fatura não foi importada, <a href="#fatura">envie a fatura</a>.</p>
     </div>
   </div>
   {% endfor %}

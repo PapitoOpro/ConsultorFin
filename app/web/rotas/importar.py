@@ -180,7 +180,7 @@ MSG_REENVIAR = ("Sua sessão expirou durante o envio e ele não chegou ao app. N
 
 
 TEXTOS_SITUACAO = {
-    "casado": "Fatura importada e casada automaticamente com o pagamento do banco.",
+    "casado": "Fatura importada. O pagamento do banco já está casado com ela.",
     "escolher": "Fatura importada. Escolha o pagamento do banco em Faturas e pagamentos, abaixo.",
     "aguardando": ("Fatura importada. O pagamento ainda não está no extrato: importe o extrato "
                    "depois de pagar."),

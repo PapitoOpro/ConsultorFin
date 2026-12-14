@@ -118,7 +118,8 @@ def test_pagamento_sem_fatura_aparece_escapado(tmp_path: Path) -> None:
     for cli in _cliente(caminho):
         html = cli.get("/importar").text
         assert "&lt;b&gt;FATURA X&lt;/b&gt;" in html and "<b>FATURA X</b>" not in html
-        assert "Sem fatura importada" in html
+        assert "Nenhuma fatura a pagar combina com este pagamento" in html
+        assert "Sem fatura importada" not in html
 
 
 def test_falha_nas_pendencias_nao_derruba_importar(cliente: TestClient,
@@ -185,7 +186,7 @@ def _fatura_com(c: sqlite3.Connection, pagamentos: int, casar: bool) -> dict[str
 
 
 @pytest.mark.parametrize(("pagamentos", "casar", "texto"), [
-    (1, True, "Fatura importada e casada automaticamente com o pagamento do banco."),
+    (1, True, "Fatura importada. O pagamento do banco já está casado com ela."),
     (2, False, "Fatura importada. Escolha o pagamento do banco em Faturas e pagamentos, abaixo."),
     (0, False, "Fatura importada. O pagamento ainda não está no extrato: importe o extrato depois de pagar."),
 ])
