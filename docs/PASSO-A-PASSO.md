@@ -98,7 +98,7 @@ Na importação da fatura, marque **Lembrar a senha deste cartão**: depois que 
 
 ## Importar holerite
 
-**O que faz:** lê o PDF do holerite (layouts Adiantamento e Folha Mensal; são os únicos testados), guarda os itens (proventos e descontos) e liga o líquido ao crédito do extrato, ou cria uma entrada prevista.
+**O que faz:** lê o PDF do holerite (Adiantamento, Folha Mensal, 13º salário e Recibo de Férias; rescisão, complementar e PLR são recusados). No recibo de férias, a competência é o mês do início do gozo e a entrada prevista cai 2 dias antes dele, guarda os itens (proventos e descontos) e liga o líquido ao crédito do extrato, ou cria uma entrada prevista.
 
 **Passo a passo** (tela **Importar**, bloco **Importar holerite**):
 1. Escolha o PDF (e a senha, se houver) e a conta que recebe o salário.

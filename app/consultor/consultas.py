@@ -280,10 +280,11 @@ def holerites(con: Any, hoje: date, ano: int | None = None,
         ano = anos[0] if anos else hoje.year
     linhas = dom_hol.listar_por_ano(con, ano)
     # A folha mensal já traz o salário todo no bruto e desconta o adiantamento: o bruto do
-    # adiantamento só conta enquanto a folha do mesmo mês não foi importada.
+    # adiantamento só conta enquanto a folha do mesmo mês não foi importada. 13º e férias
+    # contam sempre.
     com_folha = {h.competencia for h in linhas if h.tipo == "mensal"}
     bruto = sum(h.bruto_centavos for h in linhas
-                if h.tipo == "mensal" or h.competencia not in com_folha)
+                if h.tipo != "adiantamento" or h.competencia not in com_folha)
     liquido = sum(h.liquido_centavos for h in linhas)
     saida: dict[str, Any] = {
         "ano": ano, "holerites": [_linha_holerite(h) for h in linhas],

@@ -558,8 +558,8 @@ def _banco_v8(caminho: Path) -> sqlite3.Connection:
     return c
 
 
-def test_banco_novo_termina_na_v21(con: sqlite3.Connection) -> None:
-    assert con.execute("PRAGMA user_version").fetchone()[0] == len(MIGRACOES) == 21
+def test_banco_novo_termina_na_v22(con: sqlite3.Connection) -> None:
+    assert con.execute("PRAGMA user_version").fetchone()[0] == len(MIGRACOES) == 22
     assert _indices_faturas(con) == {"ux_faturas_lancamento", "ux_faturas_pagamento"}
 
 
@@ -586,3 +586,35 @@ def test_migracao_v9_com_pagamento_duplicado_aborta_sem_alterar(tmp_path: Path) 
     assert _indices_faturas(c) == set()
     assert c.execute("SELECT COUNT(*) FROM faturas").fetchone()[0] == 2
     c.close()
+
+
+def test_migracao_v22_preserva_holerites_e_aceita_13o_e_ferias(tmp_path: Path) -> None:
+    c = conectar(tmp_path / "v21.db")
+    for numero in range(21):
+        c.execute("BEGIN")
+        MIGRACOES[numero](c)
+        c.execute(f"PRAGMA user_version = {numero + 1}")
+        c.execute("COMMIT")
+    c.execute("INSERT INTO contas (uuid, nome, tipo) VALUES ('cc', 'C', 'corrente')")
+    c.execute("INSERT INTO holerites (uuid, conta_id, titular_id, competencia, tipo,"
+              " total_vencimentos_centavos, total_descontos_centavos, liquido_centavos,"
+              " arquivo_hash, criado_em) VALUES ('h1', 1, 1, '2026-11', 'mensal', 10, 2, 8,"
+              " 'x', '2026-12-01')")
+    c.execute("INSERT INTO holerite_itens (uuid, holerite_id, ordem, descricao, natureza,"
+              " valor_centavos) VALUES ('i1', 1, 1, 'SALARIO', 'provento', 10)")
+    c.commit()
+    migrar(c)
+    assert c.execute("SELECT id, tipo, data_prevista FROM holerites").fetchall()[0][:] == (
+        1, "mensal", None)
+    assert c.execute("SELECT COUNT(*) FROM holerite_itens WHERE holerite_id = 1"
+                     ).fetchone()[0] == 1
+    for i, tipo in enumerate(("decimo_terceiro", "ferias"), 2):
+        c.execute("INSERT INTO holerites (uuid, conta_id, titular_id, competencia, tipo,"
+                  " total_vencimentos_centavos, total_descontos_centavos, liquido_centavos,"
+                  " arquivo_hash, criado_em) VALUES (?, 1, 1, '2026-12', ?, 1, 0, 1, 'y',"
+                  " '2026-12-16')", (f"h{i}", tipo))
+    with pytest.raises(sqlite3.IntegrityError):
+        c.execute("INSERT INTO holerites (uuid, conta_id, titular_id, competencia, tipo,"
+                  " total_vencimentos_centavos, total_descontos_centavos, liquido_centavos,"
+                  " arquivo_hash, criado_em) VALUES ('h9', 1, 1, '2026-12', 'rescisao', 1, 0,"
+                  " 1, 'z', '2026-12-16')")

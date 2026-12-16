@@ -22,14 +22,19 @@ _X_RUIDO = 520.0  # rótulos invertidos do rodapé ficam à direita da tabela
 _X_CODIGO = 40.0  # a coluna Código termina antes disso
 _TOL_LINHA = 4.0
 _GAP_TITULO = 20.0  # na linha do "CC:", o título do holerite vem depois de um vão largo
-_MSG_LAYOUT = "Layout de holerite não suportado (somente Adiantamento e Folha Mensal)."
+_MSG_LAYOUT = ("Layout de holerite não suportado (somente Adiantamento, Folha Mensal, 13º "
+               "salário e Recibo de Férias).")
 _MSG_TIPO = ("Holerite de 13º salário, férias, rescisão, complementar ou PLR não é suportado "
-             "(somente Adiantamento e Folha Mensal).")
+             "neste layout (somente Adiantamento e Folha Mensal).")
+_MSG_RECUSADO = ("Holerite de rescisão, complementar, PLR ou folha de férias não é suportado; "
+                 "para férias, envie o Recibo de Férias.")
 _MSG_PAGINAS = ("O PDF tem mais de um holerite (várias páginas com a tabela de itens); envie "
                 "um holerite por arquivo.")
 _TIPOS = {"adiantamento": "adiantamento", "folha mensal": "mensal"}
 _PROIBIDOS = re.compile(
     r"\b(?:13o|13a|decimo|ferias|rescisao|complementar|plr|participacao)\b|\b13\s+salario\b")
+_RECUSADOS = re.compile(r"\b(?:ferias|rescisao|complementar|plr|participacao)\b")
+_DECIMO = re.compile(r"\b(?:13o|13a|decimo)\b|\b13\s+salario\b")
 _CORTE_EMPRESA = re.compile(r"\b(?:CNPJ|CPF)\b.*$", re.IGNORECASE)
 _COM_DIGITO = re.compile(r"\S*\d\S*")
 
@@ -99,13 +104,20 @@ def _linha_do_mes(linha: list[Palavra]) -> bool:
 def _tipo_e_competencia(linhas: list[list[Palavra]]) -> tuple[str, str]:
     # 13º, férias etc. só contam na linha do título (CC:) e na do mês: empresa, endereço ou
     # cargo podem conter essas palavras sem mudar o tipo do holerite.
-    titulo_e_mes = " ".join(_texto(linha) for linha in linhas
-                            if any(p.texto == "CC:" for p in linha) or _linha_do_mes(linha))
-    if _PROIBIDOS.search(_normalizar(titulo_e_mes)):
-        raise LayoutNaoSuportado(_MSG_TIPO)
+    # 13º vira 'decimo_terceiro' (título "13o. Integral", "13o. Adiantamento"...).
+    titulo_e_mes = _normalizar(" ".join(
+        _texto(linha) for linha in linhas
+        if any(p.texto == "CC:" for p in linha) or _linha_do_mes(linha)))
+    if _RECUSADOS.search(titulo_e_mes):
+        raise LayoutNaoSuportado(_MSG_RECUSADO)
     texto = " ".join(_texto(linha) for linha in linhas)
     titulo = _titulo(linhas)
-    tipo = _TIPOS.get(" ".join(_normalizar(titulo).split())) if titulo else None
+    if titulo is None:
+        tipo = None
+    elif _DECIMO.search(titulo_e_mes):
+        tipo = "decimo_terceiro"
+    else:
+        tipo = _TIPOS.get(" ".join(_normalizar(titulo).split()))
     if tipo is None:
         raise LayoutNaoSuportado(_MSG_LAYOUT)
     for m in re.finditer(r"([A-Za-zÀ-ÿ]+) de (\d{4})\b", texto):
@@ -148,8 +160,12 @@ def _item_da_linha(linha: list[Palavra], lim_ref: float, lim_desc: float,
 def interpretar(palavras: list[Palavra]) -> HoleriteLido:
     """Interpreta as palavras de uma via do holerite. Função pura."""
     from app.importacao.holerite import leitor_demonstrativo as demo  # evita import circular
-    if demo.eh_demonstrativo(_linhas([p for p in palavras if p.texto.strip()])):
+    from app.importacao.holerite import leitor_ferias as ferias
+    todas = _linhas([p for p in palavras if p.texto.strip()])
+    if demo.eh_demonstrativo(todas):
         return demo.interpretar_demonstrativo(palavras)
+    if ferias.eh_recibo_ferias(todas):
+        return ferias.interpretar_recibo_ferias(palavras)
     validas = [p for p in palavras if p.texto.strip() and p.x0 < _X_RUIDO]
     linhas = _linhas(validas)
 
@@ -202,7 +218,8 @@ def ler_holerite(conteudo: bytes) -> HoleriteLido:
     página é lida: outra página com a tabela de itens (vários holerites) é recusada."""
     paginas = abrir_pdf(conteudo)
     from app.importacao.holerite import leitor_demonstrativo as demo
-    if any(_cabecalho(linha) or demo._cabecalho(linha)
+    from app.importacao.holerite import leitor_ferias as ferias
+    if any(_cabecalho(linha) or demo._cabecalho(linha) or ferias.cabecalho(linha)
            for pagina in paginas[1:] for linha in _linhas(pagina)):
         raise LayoutNaoSuportado(_MSG_PAGINAS)
     try:

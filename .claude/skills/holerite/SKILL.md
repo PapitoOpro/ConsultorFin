@@ -7,7 +7,7 @@ description: Consulta holerites já importados (bruto, descontos, líquido, cré
 
 Somente leitura. Nunca grava.
 
-1. Lista do ano: `.venv/Scripts/python -m app.consultor holerites` (padrão: ano mais recente com holerite) ou `.venv/Scripts/python -m app.consultor holerites --ano 2026`. Leia `holerites[]` (`competencia`, `tipo`, `bruto`, `descontos`, `liquido`, `credito.status` recebido, previsto ou sem, `credito.data_br`) e `totais_ano` (bruto do ano conta o adiantamento só enquanto a folha do mês não foi importada; descontos = bruto − líquido).
+1. Lista do ano: `.venv/Scripts/python -m app.consultor holerites` (padrão: ano mais recente com holerite) ou `.venv/Scripts/python -m app.consultor holerites --ano 2026`. Leia `holerites[]` (`competencia`, `tipo` adiantamento, mensal, decimo_terceiro ou ferias, `bruto`, `descontos`, `liquido`, `credito.status` recebido, previsto ou sem, `credito.data_br`) e `totais_ano` (bruto do ano conta o adiantamento só enquanto a folha do mês não foi importada; 13º e férias contam sempre; descontos = bruto − líquido).
 2. Soma de um desconto no ano: `.venv/Scripts/python -m app.consultor holerites --ano 2026 --item pensao`. Leia `total_item.total` (termo sem acento e sem diferença de maiúsculas).
 3. Itens de um holerite: `.venv/Scripts/python -m app.consultor holerites ver ID` (`itens[]`: `descricao`, `natureza`, `valor`, `referencia`, `categoria`).
 4. Sempre diga o período analisado (`ano` e as competências consideradas). Se a lista vier vazia, diga que não há holerite importado nesse período.

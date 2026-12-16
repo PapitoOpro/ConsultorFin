@@ -628,12 +628,66 @@ def _migracao_21(con: sqlite3.Connection) -> None:
         " PRIMARY KEY (fatura_id, lancamento_id))")
 
 
+def _migracao_22(con: sqlite3.Connection) -> None:
+    """Holerite de 13º salário e recibo de férias: o CHECK do tipo aceita 'decimo_terceiro' e
+    'ferias'; `data_prevista` guarda a data de pagamento lida do documento (férias: antes do
+    gozo), que vale no lugar do dia configurado. Recriação como na v12 (itens copiados antes)."""
+    con.execute("CREATE TEMP TABLE holerite_itens_bak AS SELECT * FROM holerite_itens")
+    con.execute("DROP TABLE holerite_itens")
+    con.execute("ALTER TABLE holerites RENAME TO holerites_old")
+    con.execute(
+        "CREATE TABLE holerites ("
+        " id INTEGER PRIMARY KEY,"
+        " uuid TEXT UNIQUE NOT NULL,"
+        " conta_id INTEGER NOT NULL REFERENCES contas(id),"
+        " titular_id INTEGER NOT NULL DEFAULT 1 REFERENCES titulares(id),"
+        " competencia TEXT NOT NULL,"
+        " tipo TEXT NOT NULL CHECK (tipo IN ('adiantamento','mensal','decimo_terceiro','ferias')),"
+        " empresa TEXT,"
+        " total_vencimentos_centavos INTEGER NOT NULL,"
+        " total_descontos_centavos INTEGER NOT NULL,"
+        " liquido_centavos INTEGER NOT NULL,"
+        " arquivo_hash TEXT NOT NULL,"
+        " arquivo_nome TEXT,"
+        " lancamento_id INTEGER REFERENCES lancamentos(id),"
+        " criado_em TEXT NOT NULL,"
+        " data_prevista TEXT,"
+        " UNIQUE (titular_id, competencia, tipo))"
+    )
+    con.execute(
+        "INSERT INTO holerites (id, uuid, conta_id, titular_id, competencia, tipo, empresa,"
+        " total_vencimentos_centavos, total_descontos_centavos, liquido_centavos, arquivo_hash,"
+        " arquivo_nome, lancamento_id, criado_em)"
+        " SELECT id, uuid, conta_id, titular_id, competencia, tipo, empresa,"
+        " total_vencimentos_centavos, total_descontos_centavos, liquido_centavos, arquivo_hash,"
+        " arquivo_nome, lancamento_id, criado_em FROM holerites_old")
+    con.execute("DROP TABLE holerites_old")
+    con.execute("CREATE UNIQUE INDEX ux_holerites_lancamento ON holerites(lancamento_id)"
+                " WHERE lancamento_id IS NOT NULL")
+    con.execute(
+        "CREATE TABLE holerite_itens ("
+        " id INTEGER PRIMARY KEY,"
+        " uuid TEXT UNIQUE NOT NULL,"
+        " holerite_id INTEGER NOT NULL REFERENCES holerites(id) ON DELETE CASCADE,"
+        " ordem INTEGER NOT NULL,"
+        " codigo TEXT,"
+        " descricao TEXT NOT NULL,"
+        " referencia TEXT,"
+        " natureza TEXT NOT NULL CHECK (natureza IN ('provento','desconto')),"
+        " valor_centavos INTEGER NOT NULL,"
+        " categoria_id INTEGER REFERENCES categorias(id))"
+    )
+    con.execute("INSERT INTO holerite_itens SELECT * FROM holerite_itens_bak")
+    con.execute("DROP TABLE holerite_itens_bak")
+    con.execute("CREATE INDEX idx_holerite_itens_holerite ON holerite_itens(holerite_id)")
+
+
 MIGRACOES: list[Callable[[sqlite3.Connection], None]] = [
     _migracao_1, _migracao_2, _migracao_3, _migracao_4, _migracao_5, _migracao_6,
     _migracao_7, _migracao_8, _migracao_9, _migracao_10, _migracao_11, _migracao_12,
     _migracao_13, _migracao_14, _migracao_15,
     _migracao_16, _migracao_17, _migracao_18, _migracao_19, _migracao_20,
-    _migracao_21,
+    _migracao_21, _migracao_22,
 ]
 
 

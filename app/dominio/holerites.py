@@ -21,9 +21,13 @@ from app.repo import lancamentos as repo_lanc
 
 JANELA_DIAS = 45
 PROXIMIDADE_DIAS = 10  # pendente sugerido: data a até 10 dias da data prevista
-CHAVE_DIA = {"adiantamento": "holerite_dia_adiantamento", "mensal": "holerite_dia_mensal"}
-DIA_PADRAO = {"adiantamento": 20, "mensal": 2}
-ROTULO = {"adiantamento": "Adiantamento", "mensal": "Salário"}
+JANELA_ANTES_DIAS = 15  # data prevista lida do documento pode cair antes da competência
+CHAVE_DIA = {"adiantamento": "holerite_dia_adiantamento", "mensal": "holerite_dia_mensal",
+             "decimo_terceiro": "holerite_dia_decimo_terceiro"}
+DIA_PADRAO = {"adiantamento": 20, "mensal": 2, "decimo_terceiro": 20}
+ROTULO = {"adiantamento": "Adiantamento", "mensal": "Salário",
+          "decimo_terceiro": "13º salário", "ferias": "Férias"}
+TIPOS = frozenset(ROTULO)
 
 
 class ErroHolerite(ValueError):
@@ -99,8 +103,11 @@ def _dia_config(con: Any, tipo: str) -> int:
     return dia if 1 <= dia <= 31 else DIA_PADRAO[tipo]
 
 
-def data_prevista(con: Any, tipo: str, competencia: str) -> str:
-    """Adiantamento: dia configurado do mês; mensal: dia configurado do mês seguinte."""
+def data_prevista(con: Any, tipo: str, competencia: str, lida: str | None = None) -> str:
+    """Data lida do documento (férias), se houver; senão adiantamento e 13º: dia configurado
+    do mês; mensal: dia configurado do mês seguinte."""
+    if lida is not None:
+        return lida
     if tipo not in CHAVE_DIA:
         raise ErroHolerite("Tipo de holerite inválido.")
     ano, mes = int(competencia[:4]), int(competencia[5:7])
@@ -117,9 +124,14 @@ def sem_prevista(data_prev: str, liquido_centavos: int, hoje: date) -> bool:
             or date.fromisoformat(data_prev) + timedelta(days=JANELA_DIAS) < hoje)
 
 
-def _janela(competencia: str) -> tuple[str, str]:
+def _janela(competencia: str, prevista: str | None = None) -> tuple[str, str]:
+    """Do dia 1 da competência (ou 15 dias antes da data lida, se anterior) até 45 dias
+    depois do dia 1."""
     inicio = date(int(competencia[:4]), int(competencia[5:7]), 1)
-    return inicio.isoformat(), (inicio + timedelta(days=JANELA_DIAS)).isoformat()
+    de = inicio
+    if prevista is not None:
+        de = min(de, date.fromisoformat(prevista) - timedelta(days=JANELA_ANTES_DIAS))
+    return de.isoformat(), (inicio + timedelta(days=JANELA_DIAS)).isoformat()
 
 
 def _credito(row: Any) -> Credito:
@@ -148,7 +160,7 @@ def _candidatos(con: Any, h: HoleriteLido, conta_id: int, existente: Any | None)
     """Entradas compensadas de valor exato e entradas pendentes já cadastradas (ex.: salário
     recorrente) de valor próximo, na janela e ainda sem holerite; na substituição, o
     lançamento do próprio holerite substituído também é elegível (o repo o exclui)."""
-    de, ate = _janela(h.competencia)
+    de, ate = _janela(h.competencia, h.data_prevista)
     rows = list(repo_lanc.entradas_candidatas(con, conta_id, h.liquido_centavos, de, ate))
     rows += [r for r in repo_lanc.entradas_pendentes_candidatas(con, conta_id, de, ate)
              if _elegivel(r, h, conta_id, de, ate)]
@@ -156,7 +168,7 @@ def _candidatos(con: Any, h: HoleriteLido, conta_id: int, existente: Any | None)
         proprio = repo_lanc.obter(con, int(existente["lancamento_id"]))
         if proprio is not None and _elegivel(proprio, h, conta_id, de, ate):
             rows.append(proprio)
-    prevista = date.fromisoformat(data_prevista(con, h.tipo, h.competencia))
+    prevista = date.fromisoformat(data_prevista(con, h.tipo, h.competencia, h.data_prevista))
 
     def ordem(r: Any) -> tuple[bool, int, str, int]:
         """Créditos do extrato por data; pendentes pela distância à data prevista."""
@@ -197,7 +209,7 @@ def preparar_previa(con: Any, h: HoleriteLido, arquivo_hash: str, conta_id: int,
     existente = repo.por_competencia_tipo(con, h.competencia, h.tipo, titular_id)
     sugeridas = [categorizar(con, i.descricao) for i in h.itens]
     candidatos = _candidatos(con, h, conta_id, existente)
-    prevista = data_prevista(con, h.tipo, h.competencia)
+    prevista = data_prevista(con, h.tipo, h.competencia, h.data_prevista)
     return PreviaHolerite(h, arquivo_hash, _situacao(existente, arquivo_hash), candidatos,
                           prevista, sugeridas, _vinculo_valido(existente, candidatos),
                           sem_prevista(prevista, h.liquido_centavos, hoje),
@@ -205,10 +217,12 @@ def preparar_previa(con: Any, h: HoleriteLido, arquivo_hash: str, conta_id: int,
 
 
 def _validar(con: Any, h: HoleriteLido, conta_id: int, categorias: Sequence[int | None]) -> None:
-    if h.tipo not in CHAVE_DIA:
+    if h.tipo not in TIPOS or (h.tipo not in CHAVE_DIA and h.data_prevista is None):
         raise ErroHolerite("Tipo de holerite inválido.")
     try:
         date.fromisoformat(f"{h.competencia}-01")
+        if h.data_prevista is not None:
+            date.fromisoformat(h.data_prevista)
     except ValueError:
         raise ErroHolerite("Competência do holerite inválida.") from None
     if len(categorias) != len(h.itens):
@@ -239,7 +253,7 @@ def _ligar_lancamento(con: Any, h: HoleriteLido, conta_id: int, lancamento_id: i
         else repo_lanc.obter(con, int(existente["lancamento_id"]))
     prevista_antiga = (antigo is not None and antigo["origem"] == "holerite"
                        and antigo["compensado"] == 0)  # prevista ainda não casada
-    data = data_prevista(con, h.tipo, h.competencia)
+    data = data_prevista(con, h.tipo, h.competencia, h.data_prevista)
     if lancamento_id is not None:
         obsoleta = (int(antigo["id"])
                     if prevista_antiga and antigo["id"] != lancamento_id else None)
@@ -293,14 +307,16 @@ def importar_holerite(con: Any, h: HoleriteLido, arquivo_hash: str, arquivo_nome
                 empresa=h.empresa, total_vencimentos=h.total_vencimentos_centavos,
                 total_descontos=h.total_descontos_centavos, liquido=h.liquido_centavos,
                 arquivo_hash=arquivo_hash, arquivo_nome=arquivo_nome, lancamento_id=lid,
-                criado_em=hoje.isoformat(), titular_id=titular_id)
+                criado_em=hoje.isoformat(), titular_id=titular_id,
+                data_prevista=h.data_prevista)
         else:
             hid = int(existente["id"])
             repo.atualizar_cabecalho(
                 con, hid, conta_id=conta_id, empresa=h.empresa,
                 total_vencimentos=h.total_vencimentos_centavos,
                 total_descontos=h.total_descontos_centavos, liquido=h.liquido_centavos,
-                arquivo_hash=arquivo_hash, arquivo_nome=arquivo_nome, lancamento_id=lid)
+                arquivo_hash=arquivo_hash, arquivo_nome=arquivo_nome, lancamento_id=lid,
+                data_prevista=h.data_prevista)
         if obsoleta is not None:
             repo_lanc.excluir(con, obsoleta)
         for ordem, (item, cat) in enumerate(zip(h.itens, categorias), 1):
@@ -347,7 +363,9 @@ def _liberar(con: Any, hol: Any, hoje: date) -> None:
     """Solta o holerite do lançamento atual: nova entrada prevista, ou nenhum lançamento
     quando `sem_prevista` (data prevista já passou além da janela ou líquido zero)."""
     tipo, comp = str(hol["tipo"]), str(hol["competencia"])
-    data, liquido = data_prevista(con, tipo, comp), int(hol["liquido_centavos"])
+    lida = hol["data_prevista"]
+    data = data_prevista(con, tipo, comp, None if lida is None else str(lida))
+    liquido = int(hol["liquido_centavos"])
     novo: int | None = None
     if not sem_prevista(data, liquido, hoje):
         novo = repo_lanc.inserir_holerite_previsto(

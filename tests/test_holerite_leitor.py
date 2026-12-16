@@ -75,12 +75,21 @@ def test_layout_desconhecido_levanta() -> None:
 
 
 @pytest.mark.parametrize("rotulo", [
-    "Adiantamento 13º Salário", "Adiantamento 13° Salário", "Folha Mensal Décimo Terceiro",
-    "DÉCIMO TERCEIRO", "Folha de Férias", "FERIAS", "Rescisão", "RESCISAO",
-    "Folha Complementar", "PLR", "Participação nos Lucros", "participacao"])
+    "13o. Integral", "13º Adiantamento", "Adiantamento 13º Salário", "Adiantamento 13° Salário",
+    "Folha Mensal Décimo Terceiro", "DÉCIMO TERCEIRO"])
+def test_titulo_de_13o_vira_decimo_terceiro(rotulo: str) -> None:
+    for tipo, comp in (("adiantamento", "2026-10"), ("mensal", "2026-09")):
+        h = interpretar(palavras_sinteticas(tipo, rotulo=rotulo))
+        assert (h.tipo, h.competencia, h.data_prevista) == ("decimo_terceiro", comp, None)
+        assert h.conferencia().confere
+
+
+@pytest.mark.parametrize("rotulo", [
+    "Folha de Férias", "FERIAS", "Rescisão", "RESCISAO", "Folha Complementar", "PLR",
+    "Participação nos Lucros", "participacao", "Rescisão 13º"])
 def test_tipos_nao_suportados_sao_recusados(rotulo: str) -> None:
     for tipo in ("adiantamento", "mensal"):
-        with pytest.raises(LayoutNaoSuportado, match="13º salário, férias, rescisão"):
+        with pytest.raises(LayoutNaoSuportado, match="rescisão, complementar, PLR"):
             interpretar(palavras_sinteticas(tipo, rotulo=rotulo))
 
 
@@ -99,7 +108,7 @@ def test_palavras_proibidas_fora_do_titulo_e_do_mes_nao_recusam() -> None:
 
 @pytest.mark.parametrize("rotulo", ["Adiantamento Extra", "Mensal", "Folha", "Adiantamentos"])
 def test_rotulo_precisa_ser_exatamente_o_tipo(rotulo: str) -> None:
-    with pytest.raises(LayoutNaoSuportado, match="somente Adiantamento e Folha Mensal"):
+    with pytest.raises(LayoutNaoSuportado, match="somente Adiantamento, Folha Mensal"):
         interpretar(palavras_sinteticas("adiantamento", rotulo=rotulo))
 
 

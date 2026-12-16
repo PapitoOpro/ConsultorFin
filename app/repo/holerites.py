@@ -6,14 +6,15 @@ import uuid
 def criar(con: sqlite3.Connection, *, conta_id: int, competencia: str, tipo: str,
           empresa: str | None, total_vencimentos: int, total_descontos: int, liquido: int,
           arquivo_hash: str, arquivo_nome: str | None, lancamento_id: int | None,
-          criado_em: str, titular_id: int = 1) -> int:
+          criado_em: str, titular_id: int = 1, data_prevista: str | None = None) -> int:
     cur = con.execute(
         "INSERT INTO holerites (uuid, conta_id, titular_id, competencia, tipo, empresa,"
         " total_vencimentos_centavos, total_descontos_centavos, liquido_centavos,"
-        " arquivo_hash, arquivo_nome, lancamento_id, criado_em)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        " arquivo_hash, arquivo_nome, lancamento_id, criado_em, data_prevista)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (str(uuid.uuid4()), conta_id, titular_id, competencia, tipo, empresa, total_vencimentos,
-         total_descontos, liquido, arquivo_hash, arquivo_nome, lancamento_id, criado_em),
+         total_descontos, liquido, arquivo_hash, arquivo_nome, lancamento_id, criado_em,
+         data_prevista),
     )
     return int(cur.lastrowid)
 
@@ -41,13 +42,13 @@ def listar(con: sqlite3.Connection, ano: int | None = None) -> list[sqlite3.Row]
 def atualizar_cabecalho(con: sqlite3.Connection, holerite_id: int, *, conta_id: int,
                         empresa: str | None, total_vencimentos: int, total_descontos: int,
                         liquido: int, arquivo_hash: str, arquivo_nome: str | None,
-                        lancamento_id: int | None) -> None:
+                        lancamento_id: int | None, data_prevista: str | None = None) -> None:
     con.execute(
         "UPDATE holerites SET conta_id = ?, empresa = ?, total_vencimentos_centavos = ?,"
         " total_descontos_centavos = ?, liquido_centavos = ?, arquivo_hash = ?,"
-        " arquivo_nome = ?, lancamento_id = ? WHERE id = ?",
+        " arquivo_nome = ?, lancamento_id = ?, data_prevista = ? WHERE id = ?",
         (conta_id, empresa, total_vencimentos, total_descontos, liquido, arquivo_hash,
-         arquivo_nome, lancamento_id, holerite_id),
+         arquivo_nome, lancamento_id, data_prevista, holerite_id),
     )
 
 

@@ -51,7 +51,7 @@ class Conferencia:
 
 @dataclass
 class HoleriteLido:
-    tipo: str  # 'adiantamento' | 'mensal'
+    tipo: str  # 'adiantamento' | 'mensal' | 'decimo_terceiro' | 'ferias'
     competencia: str  # 'YYYY-MM'
     empresa: str | None
     total_vencimentos_centavos: int
@@ -59,6 +59,7 @@ class HoleriteLido:
     liquido_centavos: int
     itens: list[ItemHolerite] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    data_prevista: str | None = None  # 'YYYY-MM-DD' lida do documento (férias); senão, config
 
     def conferencia(self) -> Conferencia:
         return Conferencia(

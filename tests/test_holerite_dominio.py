@@ -437,3 +437,38 @@ def test_casamento_entre_dois_lados_de_holerites_nao_e_proposto_nem_aceito(
     with pytest.raises(ValueError, match="holerite"):
         confirmar_casamento(con, prevista, lid)
     assert con.execute("SELECT 1 FROM lancamentos WHERE id = ?", (lid,)).fetchone() is not None
+
+
+def test_13o_preve_no_dia_20_do_mes_e_ferias_na_data_lida(con: sqlite3.Connection) -> None:
+    conta = _conta(con)
+    p = dom.preparar_previa(con, _h("decimo_terceiro", "2026-12"), "h1", conta, HOJE)
+    assert p.data_prevista == "2026-12-20"
+    ferias = _h("ferias", "2027-01")
+    ferias.data_prevista = "2026-12-29"
+    assert dom.preparar_previa(con, ferias, "h2", conta, HOJE).data_prevista == "2026-12-29"
+
+
+def test_ferias_acha_credito_antes_da_competencia_e_guarda_data(
+        con: sqlite3.Connection) -> None:
+    conta = _conta(con)
+    lanc = _credito(con, conta, "2026-12-28", 380000)
+    ferias = _h("ferias", "2027-01")
+    ferias.data_prevista = "2026-12-30"
+    p = dom.preparar_previa(con, ferias, "h1", conta, HOJE)
+    assert [c.lancamento_id for c in p.creditos_candidatos] == [lanc]
+    r = _imp(con, ferias, conta)
+    assert repo.obter(con, r.holerite_id)["data_prevista"] == "2026-12-30"
+    assert con.execute("SELECT data FROM lancamentos WHERE id = ?",
+                       (r.lancamento_id,)).fetchone()[0] == "2026-12-30"
+
+
+def test_ferias_sem_data_lida_e_recusado(con: sqlite3.Connection) -> None:
+    with pytest.raises(dom.ErroHolerite):
+        _imp(con, _h("ferias", "2027-01"), _conta(con))
+
+
+def test_13o_e_mensal_da_mesma_competencia_coexistem(con: sqlite3.Connection) -> None:
+    conta = _conta(con)
+    _imp(con, _h("mensal", "2026-12"), conta, hash_="a")
+    _imp(con, _h("decimo_terceiro", "2026-12"), conta, hash_="b")
+    assert [x.rotulo for x in dom.listar_por_ano(con, 2026)] == ["13º salário", "Salário"]

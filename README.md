@@ -97,7 +97,7 @@ O repositório é público: nunca versione extratos, faturas, holerites, banco, 
 
 ## Faturas e holerites
 - **Fatura de cartão (PDF Itaú, Porto, Mercado Pago):** Importar → prévia com conferência do total → confirmar. A senha do PDF pode ser guardada cifrada por cartão ("Lembrar a senha deste cartão"). O pagamento da fatura é casado com a saída do extrato; casado, não conta como despesa em dobro. O consultor só consulta.
-- **Holerite (PDF, layouts Adiantamento e Folha Mensal):** prévia com conferência dos totais e do crédito do líquido; grava só ao confirmar; o arquivo não é guardado.
+- **Holerite (PDF, Adiantamento, Folha Mensal, 13º salário e Recibo de Férias):** prévia com conferência dos totais e do crédito do líquido; grava só ao confirmar; o arquivo não é guardado.
 
 ## Conceitos
 - **Pendente vs compensado**: lançamento previsto ainda não confirmado no banco vs já efetivado.
