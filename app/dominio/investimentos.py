@@ -176,8 +176,19 @@ def agregar(linhas: list[Any]) -> ResumoInvestimentos:
 def linhas_com_notas(con: sqlite3.Connection) -> tuple[list[dict[str, Any]], list[str]]:
     """Linhas do extrato mais o day-trade das notas de negociação cujo pregão o extrato ainda não
     liquidou (o extrato chega 1 dia útil depois). Quando o extrato cobre o dia, a nota deixa de
-    contar (nunca soma duas vezes). Devolve (linhas cronológicas, datas vindas de notas)."""
+    contar (nunca soma duas vezes). Nota que liquida até a última liquidação do extrato caiu numa
+    lacuna entre extratos: entra nos totais, mas o saldo já a inclui (não é pendente).
+    Devolve (linhas cronológicas, datas das notas ainda não liquidadas)."""
     reais = [dict(r) for r in repo.todos(con)]
+    ultima_liq = max((str(l["data_liquidacao"]) for l in reais), default=None)
+
+    def pendente(n: Any) -> bool:
+        if ultima_liq is None:
+            return True
+        if n["data_liquidacao"]:
+            return str(n["data_liquidacao"]) > ultima_liq
+        return str(n["data"]) >= ultima_liq  # nota antiga sem liquidação: liquida no dia útil seguinte
+
     cobertos_bmf = {l["data"] for l in reais if l["categoria"] == "day_trade"}
     cobertos_bov = {l["data"] for l in reais
                     if l["categoria"] == "ativos" and "operacoes em bolsa" in sem_acento(l["descricao"])}
@@ -187,8 +198,10 @@ def linhas_com_notas(con: sqlite3.Connection) -> tuple[list[dict[str, Any]], lis
         bovespa = n["tipo"] == "bovespa"
         if n["data"] in (cobertos_bov if bovespa else cobertos_bmf):
             continue
-        provisorios.append(str(n["data"]))
-        saldo = next((int(l["saldo_centavos"]) for l in reversed(reais) if l["data"] <= n["data"]),
+        aberta = pendente(n)
+        if aberta:
+            provisorios.append(str(n["data"]))
+        saldo =next((int(l["saldo_centavos"]) for l in reversed(reais) if l["data"] <= n["data"]),
                      0)  # o caixa real não muda: a nota ainda não liquidou
         for cat, desc, v in (("ativos", "Operações em bolsa (nota de negociação)",
                               n["operacoes_centavos"] if bovespa else 0),
@@ -197,7 +210,8 @@ def linhas_com_notas(con: sqlite3.Connection) -> tuple[list[dict[str, Any]], lis
                              ("custos", "Custos operacionais (nota de negociação)", n["custos_centavos"])):
             if int(v):
                 extras.append({"data": n["data"], "categoria": cat, "descricao": desc,
-                               "valor_centavos": int(v), "saldo_centavos": saldo, "ordem": 10**6})
+                               "valor_centavos": int(v), "saldo_centavos": saldo, "ordem": 10**6,
+                               "pendente": aberta})
     return (sorted(reais + extras, key=lambda l: (l["data"], l["ordem"])),
             sorted(dict.fromkeys(provisorios)))
 
@@ -531,7 +545,7 @@ def patrimonio(con: sqlite3.Connection, carteira: Carteira | None) -> Patrimonio
     r = agregar(linhas)
     inicial = int(reais[0]["saldo_centavos"]) - int(reais[0]["valor_centavos"]) if reais else 0
     saldo = int(reais[-1]["saldo_centavos"]) if reais else 0
-    provisorio = sum(int(l["valor_centavos"]) for l in linhas if l["ordem"] == 10**6)
+    provisorio = sum(int(l["valor_centavos"]) for l in linhas if l.get("pendente"))
     aplicado = -sum(m.ativos for m in r.meses)
     valor_carteira = aplicado if carteira is None else carteira.total_centavos
     return Patrimonio(

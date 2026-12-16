@@ -220,6 +220,20 @@ def test_nota_de_acoes_alimenta_ativos_ate_o_extrato_cobrir(con):
     assert inv.resumo(con).meses[-1].ativos == -2910  # só o extrato: nada em dobro
 
 
+def test_nota_em_lacuna_do_extrato_nao_soma_de_novo_no_caixa(con):
+    """Extrato sem os dias da nota, mas com datas posteriores: o saldo já liquidou a nota."""
+    from app.dominio import investimentos as inv
+    from app.importacao.clear import ExtratoClear, LinhaClear
+    dom.importar_nota(con, interpretar_texto(TEXTO_BOV), datetime(2026, 11, 24))  # liquida 25/11
+    for linha in (LinhaClear("2026-11-20", "2026-11-20", "TED RECEBIDA", 10000, 10000),
+                  LinhaClear("2026-11-27", "2026-11-28", "PIS E COFINS S/ MULTA", -6, 7200)):
+        inv.importar_extrato(con, ExtratoClear("1", [linha], None), "e.xlsx", datetime(2026, 11, 28))
+    con.commit()
+    assert inv.linhas_com_notas(con)[1] == []
+    assert inv.patrimonio(con, None).caixa == 7200
+    assert inv.resumo(con).meses[-1].ativos == -2900  # a nota ainda preenche a lacuna nos totais
+
+
 def test_lista_de_notas_filtra_por_mes(con):
     dom.importar_nota(con, interpretar_texto(TEXTO), datetime(2026, 11, 24))
     dom.importar_nota(con, interpretar_texto(TEXTO.replace("111.222", "999.888").replace("19/11/2026", "20/10/2026")),
