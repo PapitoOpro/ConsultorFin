@@ -101,6 +101,28 @@ def test_totais_do_ano_nao_contam_o_adiantamento_duas_vezes(
     assert status[("2026-10", "adiantamento")] == "previsto"
 
 
+def test_totais_do_ano_contam_o_13o_uma_vez_e_ferias_sempre(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    caminho = tmp_path / "f13.db"
+    con = conectar(caminho)
+    try:
+        migrar(con)
+        conta = contas.criar_conta(con, "Corrente Teste", "corrente")
+        for n, (tipo, comp, bruto, desc) in enumerate([
+                ("decimo_terceiro", "2026-11", 250000, 0),  # 1ª parcela
+                ("decimo_terceiro", "2026-12", 500000, 300000),  # 13º inteiro - 1ª parcela
+                ("mensal", "2026-12", 400000, 100000)]):
+            importar_holerite(con, _hl(tipo, comp, bruto, desc), f"f{n}", None, conta, HOJE,
+                              [None, None], None)
+        con.commit()
+    finally:
+        con.close()
+    _, r = rodar(capsys, caminho, "holerites", "--ano", "2026")
+    t = r["totais_ano"]
+    assert t["bruto_centavos"] == 500000 + 400000
+    assert t["liquido_centavos"] == 250000 + 200000 + 300000
+
+
 def test_holerites_item_soma_descontos_por_termo(db: Path,
                                                  capsys: pytest.CaptureFixture[str]) -> None:
     _, r = rodar(capsys, db, "holerites", "--ano", "2026", "--item", "pensao")
