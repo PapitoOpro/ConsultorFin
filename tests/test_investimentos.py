@@ -103,6 +103,15 @@ def test_leitor_recusa_arquivos_que_nao_sao_extrato_clear() -> None:
     ("RENDIMENTOS DE CLIENTES DIVD11 S/ 1", 9, "proventos"),
     ("DIFERENÇA DE RECOMPRA - COMPRADOR D7 OUTRO", 190, "outros"),
     ("ALGO DESCONHECIDO", 1, "outros"),
+    ("PIX RECEBIDO FULANO", 500000, "aporte"),
+    ("TED RECEBIDA BCO 341", 100000, "aporte"),
+    ("DEPÓSITO EM CONTA", 50000, "aporte"),
+    ("PIX ENVIADO", -20000, "resgate"),
+    ("RETIRADA PARA CONTA", -20000, "resgate"),
+    ("CREDITADO EM CONTA", 1, "outros"),  # 'ted' dentro de palavra não conta
+    ("TED BCO 999 AGE 1 CTA 1 - RECEBIMENTO DE TED - SPB", 123400, "aporte"),
+    ("MULTA S/ SALDO DEVEDOR EM C/C NO DIA ANTERIOR - ref:02/01/2026", -500, "custos"),
+    ("PIS E COFINS S/ MULTA - ref:02/01/2026", -20, "custos"),
 ])
 def test_classificacao(descricao: str, valor: int, esperada: str) -> None:
     assert dom.classificar(descricao, valor) == esperada
@@ -552,3 +561,26 @@ def test_nota_sem_codigo_e_traduzida_pela_b3_e_pelo_nome(con: Any) -> None:
     assert c is not None and c.confere and c.so_clear == ["2026-12-08"]
     q = {a["codigo"]: (a["quantidade"], a["preco_centavos"]) for a in c.ativos}
     assert q == {"ACME3": (10.0, 1285), "IDXX11": (6.0, 5800), "NOVO11": (4.0, 700)}
+
+
+def test_migracao_23_tira_aporte_de_outros(tmp_path: Path) -> None:
+    from app.db import MIGRACOES
+    c = conectar(tmp_path / "m.db")
+    try:
+        for i, m in enumerate(MIGRACOES[:22]):
+            m(c)
+            c.execute(f"PRAGMA user_version = {i + 1}")
+        imp = c.execute("INSERT INTO inv_importacoes (arquivo_nome, conta_corretora, periodo_inicio,"
+                        " periodo_fim, total_lidos, total_novos, criado_em)"
+                        " VALUES ('e', '1', '2026-12-01', '2026-12-01', 2, 2, 'x')").lastrowid
+        for ordem, (desc, valor) in enumerate((("PIX RECEBIDO FULANO", 500000), ("ALGO DESCONHECIDO", 1))):
+            c.execute("INSERT INTO inv_lancamentos (uuid, conta_corretora, data, data_liquidacao, descricao,"
+                      " valor_centavos, saldo_centavos, categoria, ordem, chave, importacao_id)"
+                      " VALUES (?, '1', '2026-12-01', '2026-12-01', ?, ?, 0, 'outros', ?, ?, ?)",
+                      (f"u{ordem}", desc, valor, ordem, f"k{ordem}", imp))
+        c.commit()
+        migrar(c)
+        cats = [r[0] for r in c.execute("SELECT categoria FROM inv_lancamentos ORDER BY ordem")]
+        assert cats == ["aporte", "outros"]
+    finally:
+        c.close()

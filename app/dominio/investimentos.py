@@ -25,14 +25,18 @@ CATEGORIAS: dict[str, str] = {
 }
 
 
+# Dinheiro que entra ou sai da conta da corretora: é aporte ou resgate, nunca ganho.
+_MOVIMENTO_DE_CAIXA = re.compile(r"transferencia|\b(pix|ted|doc|deposito|retirada|saque)\b")
+
+
 def classificar(descricao: str, valor_centavos: int) -> str:
     d = sem_acento(descricao)
-    if "transferencia" in d:
+    if _MOVIMENTO_DE_CAIXA.search(d):
         return "aporte" if valor_centavos > 0 else "resgate"
     if "ajuste day-trade" in d:
         return "day_trade"
-    if "irrf" in d or "liquido das operacoes" in d:
-        return "custos"
+    if "irrf" in d or "liquido das operacoes" in d or "multa" in d:
+        return "custos"  # multa por saldo devedor e o PIS/COFINS sobre ela também são custo
     if "operacoes em bolsa" in d or "estorno debito compras" in d:
         return "ativos"
     if "rendimentos de clientes" in d or "dividendo" in d or "jscp" in d:

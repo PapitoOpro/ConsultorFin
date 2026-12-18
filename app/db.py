@@ -682,12 +682,23 @@ def _migracao_22(con: sqlite3.Connection) -> None:
     con.execute("CREATE INDEX idx_holerite_itens_holerite ON holerite_itens(holerite_id)")
 
 
+def _migracao_23(con: sqlite3.Connection) -> None:
+    """Lançamentos da corretora em "outros" passam de novo pelo classificador: PIX, TED, DOC e
+    depósito são aporte ou resgate (antes contavam como ganho); multa por saldo devedor é custo."""
+    from app.dominio.investimentos import classificar  # import tardio: o domínio importa este módulo
+    linhas = con.execute(
+        "SELECT id, descricao, valor_centavos FROM inv_lancamentos WHERE categoria = 'outros'").fetchall()
+    for id_, descricao, valor in linhas:
+        if (nova := classificar(descricao, int(valor))) != "outros":
+            con.execute("UPDATE inv_lancamentos SET categoria = ? WHERE id = ?", (nova, id_))
+
+
 MIGRACOES: list[Callable[[sqlite3.Connection], None]] = [
     _migracao_1, _migracao_2, _migracao_3, _migracao_4, _migracao_5, _migracao_6,
     _migracao_7, _migracao_8, _migracao_9, _migracao_10, _migracao_11, _migracao_12,
     _migracao_13, _migracao_14, _migracao_15,
     _migracao_16, _migracao_17, _migracao_18, _migracao_19, _migracao_20,
-    _migracao_21, _migracao_22,
+    _migracao_21, _migracao_22, _migracao_23,
 ]
 
 

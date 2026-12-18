@@ -22,6 +22,7 @@
 
 {% if patrimonio %}
 {% set p = patrimonio %}
+{% if (p.outros|abs) >= 10000 %}{% call alerta() %}{{ (p.outros|abs)|brl }} do extrato não foram reconhecidos (nem aporte, nem resultado) e aparecem em "Outros". Confira em <a href="/investimentos/lancamentos?categoria=outros">Lançamentos</a>.{% endcall %}{% endif %}
 <section class="painel inv-hero" aria-label="Patrimônio na corretora">
   <div class="inv-hero-principal">
     <div class="rotulo">Patrimônio na corretora</div>
@@ -102,7 +103,7 @@
 <details class="painel painel-recolhivel">
   <summary><span class="resumo-icone">{{ icone("receipt", 18) }}</span>Taxas e impostos<span class="resumo-seta">{{ icone("chevron-down", 18) }}</span></summary>
 <div aria-label="Taxas e impostos">
-  <p class="subtitulo">O que as operações custaram: IRRF (imposto retido no day-trade) e taxas (corretagem, emolumentos e demais custos das notas). O IRRF é adiantamento do imposto de renda do day-trade; a DARF do mês é calculada à parte.</p>
+  <p class="subtitulo">O que as operações custaram: IRRF (imposto retido no day-trade) e taxas (corretagem, emolumentos, demais custos das notas e multa por saldo devedor). O IRRF é adiantamento do imposto de renda do day-trade; a DARF do mês é calculada à parte.</p>
   <div class="grade-kpi" aria-label="Taxas e impostos de {{ mes[5:7] }}/{{ mes[:4] }}">
     <div class="kpi kpi-destaque"><div class="rotulo">Total no mês</div>
       <div class="valor numero {{ 'saida' if atual.custos < 0 }}">{{ atual.custos|brl }}</div>
@@ -112,7 +113,7 @@
       <span class="kpi-variacao">imposto retido</span></div>
     <div class="kpi"><div class="rotulo">Taxas no mês</div>
       <div class="valor numero {{ 'saida' if atual.taxas < 0 }}">{{ atual.taxas|brl }}</div>
-      <span class="kpi-variacao">corretagem e emolumentos</span></div>
+      <span class="kpi-variacao">corretagem, emolumentos e multas</span></div>
     <div class="kpi"><div class="rotulo">Total desde o início</div>
       <div class="valor numero {{ 'saida' if total_custos < 0 }}">{{ total_custos|brl }}</div>
       <span class="kpi-variacao">IRRF {{ total_irrf|brl }} · taxas {{ total_taxas|brl }}</span></div>
