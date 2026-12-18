@@ -7,7 +7,7 @@ import re
 import sqlite3
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -215,7 +215,7 @@ def linhas_com_notas(con: sqlite3.Connection) -> tuple[list[dict[str, Any]], lis
             if int(v):
                 extras.append({"data": n["data"], "categoria": cat, "descricao": desc,
                                "valor_centavos": int(v), "saldo_centavos": saldo, "ordem": 10**6,
-                               "pendente": aberta})
+                               "pendente": aberta, "mercado": n["tipo"]})
     return (sorted(reais + extras, key=lambda l: (l["data"], l["ordem"])),
             sorted(dict.fromkeys(provisorios)))
 
@@ -577,6 +577,13 @@ class DiaDayTrade:
 
 
 @dataclass(frozen=True)
+class Drawdown:
+    centavos: int  # maior queda do acumulado a partir de um pico (positivo)
+    pico: str      # dia do pico; "" se a queda vem desde o início
+    fundo: str     # dia do fundo
+
+
+@dataclass(frozen=True)
 class EstatisticaDayTrade:
     dias: list[DiaDayTrade]
     positivos: int
@@ -590,12 +597,69 @@ class EstatisticaDayTrade:
         operados = self.positivos + self.negativos
         return None if operados == 0 else round(100 * self.positivos / operados)
 
+    @property
+    def ganhos_centavos(self) -> int:
+        return sum(d.liquido_centavos for d in self.dias if d.liquido_centavos > 0)
+
+    @property
+    def perdas_centavos(self) -> int:
+        return sum(d.liquido_centavos for d in self.dias if d.liquido_centavos < 0)
+
+    @property
+    def profit_factor(self) -> float | None:
+        """Soma dos dias ganhos / soma dos dias perdidos (acima de 1: ganha mais do que perde)."""
+        return None if not self.perdas_centavos else round(self.ganhos_centavos / -self.perdas_centavos, 2)
+
+    @property
+    def ganho_medio_centavos(self) -> int | None:
+        return None if not self.positivos else round(self.ganhos_centavos / self.positivos)
+
+    @property
+    def perda_media_centavos(self) -> int | None:
+        return None if not self.negativos else round(self.perdas_centavos / self.negativos)
+
+    @property
+    def payoff(self) -> float | None:
+        """Ganho médio do dia positivo / perda média do dia negativo."""
+        g, p = self.ganho_medio_centavos, self.perda_media_centavos
+        return None if g is None or not p else round(g / -p, 2)
+
+    @property
+    def expectativa_centavos(self) -> int | None:
+        """Resultado médio por dia operado."""
+        return None if not self.dias else round(self.total_centavos / len(self.dias))
+
+    @property
+    def drawdown(self) -> Drawdown | None:
+        """Maior queda do resultado acumulado, de um pico (o início conta como pico zero)."""
+        acum, pico, dia_pico = 0, 0, ""  # "" = antes do primeiro dia operado
+        pior: Drawdown | None = None
+        for d in self.dias:
+            acum += d.liquido_centavos
+            if acum > pico:
+                pico, dia_pico = acum, d.data
+            elif pico - acum > 0 and (pior is None or pico - acum > pior.centavos):
+                pior = Drawdown(pico - acum, dia_pico, d.data)
+        return pior
+
+
+def _campo(l: Any, nome: str) -> Any:
+    return l[nome] if nome in l.keys() else None
+
+
+def custo_do_day_trade(l: Any) -> bool:
+    """Custo das operações de day-trade (BM&F e IRRF). Multa por saldo devedor e custos de nota de
+    bolsa ainda não liquidada não são do day-trade."""
+    if l["categoria"] != "custos":
+        return False
+    return "multa" not in sem_acento(_campo(l, "descricao") or "") and _campo(l, "mercado") != "bovespa"
+
 
 def resultado_diario(linhas: list[Any]) -> EstatisticaDayTrade:
     """Resultado líquido do day-trade por dia (ajuste + IRRF + custos BM&F) e estatísticas."""
     por_dia: dict[str, int] = {}
     for l in linhas:
-        if l["categoria"] in ("day_trade", "custos"):
+        if l["categoria"] == "day_trade" or custo_do_day_trade(l):
             por_dia[l["data"]] = por_dia.get(l["data"], 0) + int(l["valor_centavos"])
     # só dias com ajuste de day-trade contam como dia operado (custo de nota de bolsa não)
     operados = {l["data"] for l in linhas if l["categoria"] == "day_trade"}
@@ -611,3 +675,97 @@ def resultado_diario(linhas: list[Any]) -> EstatisticaDayTrade:
 def dias_json(e: EstatisticaDayTrade) -> list[dict[str, Any]]:
     return [{"data": d.data, "valor_centavos": d.liquido_centavos, "valor": formatar_brl(d.liquido_centavos)}
             for d in e.dias]
+
+
+ALIQUOTA_DAY_TRADE_PCT = 20
+DARF_MINIMO_CENTAVOS = 1000  # abaixo de R$ 10 não se paga: soma no mês seguinte
+
+
+@dataclass(frozen=True)
+class DarfMes:
+    mes: str  # AAAA-MM
+    resultado_centavos: int  # ajustes + custos operacionais, sem IRRF
+    prejuizo_compensado_centavos: int
+    base_centavos: int
+    imposto_centavos: int  # 20% da base
+    irrf_usado_centavos: int
+    darf_centavos: int  # a pagar até o vencimento (0 se ficou abaixo do mínimo)
+    prejuizo_a_compensar_centavos: int  # ao fim do mês
+    irrf_a_compensar_centavos: int  # ao fim do mês
+    vencimento: str  # último dia útil do mês seguinte (sem contar feriados)
+
+
+def _ultimo_dia_util_do_mes_seguinte(mes: str) -> str:
+    a, m = int(mes[:4]), int(mes[5:7])
+    a2, m2 = (a + 1, 1) if m == 12 else (a, m + 1)
+    a3, m3 = (a2 + 1, 1) if m2 == 12 else (a2, m2 + 1)
+    d = date(a3, m3, 1) - timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d.isoformat()
+
+
+def darf_day_trade(linhas: list[Any]) -> list[DarfMes]:
+    """Imposto do day-trade mês a mês (estimativa): 20% do lucro líquido depois de compensar o
+    prejuízo de meses anteriores, menos o IRRF retido (o que sobra de IRRF vale nos meses seguintes
+    do mesmo ano). DARF abaixo de R$ 10 acumula para o mês seguinte."""
+    resultado: dict[str, int] = {}
+    irrf: dict[str, int] = {}
+    for l in linhas:
+        mes = str(l["data"])[:7]
+        if l["categoria"] == "day_trade" or custo_do_day_trade(l):
+            v = int(l["valor_centavos"])
+            if l["categoria"] == "custos" and "irrf" in sem_acento(_campo(l, "descricao") or ""):
+                irrf[mes] = irrf.get(mes, 0) - v
+            else:
+                resultado[mes] = resultado.get(mes, 0) + v
+    saida: list[DarfMes] = []
+    prejuizo = irrf_saldo = pendente = 0
+    ano = None
+    for mes in sorted(set(resultado) | set(irrf)):
+        if ano is not None and mes[:4] != ano:
+            irrf_saldo = 0  # IRRF que sobra no ano vai para a declaração anual
+        ano = mes[:4]
+        res = resultado.get(mes, 0)
+        compensado = min(prejuizo, max(res, 0))
+        prejuizo += max(-res, 0) - compensado
+        base = max(res, 0) - compensado
+        imposto = (base * ALIQUOTA_DAY_TRADE_PCT + 50) // 100
+        disponivel = irrf_saldo + irrf.get(mes, 0)
+        usado = min(imposto, disponivel)
+        irrf_saldo = disponivel - usado
+        devido = imposto - usado + pendente
+        darf, pendente = (devido, 0) if devido >= DARF_MINIMO_CENTAVOS else (0, devido)
+        saida.append(DarfMes(mes, res, compensado, base, imposto, usado, darf, prejuizo, irrf_saldo,
+                             _ultimo_dia_util_do_mes_seguinte(mes)))
+    return saida
+
+
+@dataclass(frozen=True)
+class Rentabilidade:
+    inicio: str
+    fim: str
+    dias: int
+    capital_medio_centavos: int  # saldo inicial + aportes ponderados pelo tempo investido
+    resultado_centavos: int
+    pct: float | None
+
+
+def rentabilidade(con: sqlite3.Connection, patrimonio_centavos: int, hoje: date) -> Rentabilidade | None:
+    """Rentabilidade pelo método Modified Dietz: o resultado dividido pelo capital médio, em que
+    cada aporte (ou resgate) pesa pela fração do período em que ficou investido."""
+    reais = repo.todos(con)
+    if not reais:
+        return None
+    inicio = date.fromisoformat(str(reais[0]["data"]))
+    total_dias = (hoje - inicio).days
+    if total_dias <= 0:
+        return None
+    inicial = int(reais[0]["saldo_centavos"]) - int(reais[0]["valor_centavos"])
+    fluxos = [(date.fromisoformat(str(l["data"])), int(l["valor_centavos"]))
+              for l in reais if l["categoria"] in ("aporte", "resgate")]
+    liquido = sum(v for _, v in fluxos)
+    capital = inicial + sum(v * (hoje - d).days / total_dias for d, v in fluxos)
+    resultado = patrimonio_centavos - inicial - liquido
+    pct = round(100 * resultado / capital, 1) if capital > 0 else None
+    return Rentabilidade(inicio.isoformat(), hoje.isoformat(), total_dias, round(capital), resultado, pct)

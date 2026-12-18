@@ -584,3 +584,77 @@ def test_migracao_23_tira_aporte_de_outros(tmp_path: Path) -> None:
         assert cats == ["aporte", "outros"]
     finally:
         c.close()
+
+
+
+def _l(data: str, categoria: str, valor: int, descricao: str = "", **extra: Any) -> dict[str, Any]:
+    return {"data": data, "categoria": categoria, "valor_centavos": valor, "descricao": descricao, **extra}
+
+
+def test_day_trade_ignora_multa_e_custo_de_nota_de_bolsa() -> None:
+    e = dom.resultado_diario([
+        _l("2026-01-05", "day_trade", 1000), _l("2026-01-05", "custos", -100, "LIQUIDO DAS OPERAÇÕES BM&F"),
+        _l("2026-01-05", "custos", -500, "MULTA S/ SALDO DEVEDOR"),
+        _l("2026-01-05", "custos", -70, "Custos operacionais (nota de negociação)", mercado="bovespa")])
+    assert [d.liquido_centavos for d in e.dias] == [900]
+
+
+def test_metricas_do_day_trade() -> None:
+    dias = [("2026-01-05", 1000), ("2026-01-06", -400), ("2026-01-07", 600), ("2026-01-08", -1200),
+            ("2026-01-09", -100)]
+    e = dom.resultado_diario([_l(d, "day_trade", v) for d, v in dias])
+    assert (e.ganhos_centavos, e.perdas_centavos) == (1600, -1700)
+    assert e.profit_factor == round(1600 / 1700, 2)
+    assert (e.ganho_medio_centavos, e.perda_media_centavos) == (800, -567)
+    assert e.payoff == round(800 / 567, 2) and e.expectativa_centavos == -20
+    assert e.drawdown == dom.Drawdown(1300, "2026-01-07", "2026-01-09")  # pico 1200 -> fundo -100
+
+
+def test_drawdown_desde_o_inicio_e_sem_perdas() -> None:
+    e = dom.resultado_diario([_l("2026-01-05", "day_trade", -300), _l("2026-01-06", "day_trade", 100)])
+    assert e.drawdown == dom.Drawdown(300, "", "2026-01-05")
+    so_ganho = dom.resultado_diario([_l("2026-01-05", "day_trade", 300)])
+    assert so_ganho.drawdown is None and so_ganho.profit_factor is None and so_ganho.payoff is None
+
+
+def test_darf_compensa_prejuizo_irrf_e_minimo() -> None:
+    linhas = [
+        _l("2026-01-05", "day_trade", -10000), _l("2026-01-05", "custos", -200, "LIQUIDO DAS OPERAÇÕES BM&F"),
+        _l("2026-02-05", "day_trade", 50000), _l("2026-02-05", "custos", -300, "LIQUIDO DAS OPERAÇÕES BMF"),
+        _l("2026-02-05", "custos", -500, "IRRF S/DAY-TRADE"),
+        _l("2026-02-06", "custos", -900, "MULTA S/ SALDO DEVEDOR"),  # não abate o imposto
+        _l("2026-03-05", "day_trade", 2000), _l("2026-03-05", "custos", -20, "IRRF S/DAY-TRADE"),
+        _l("2026-04-06", "day_trade", 4000)]
+    jan, fev, mar, abr = dom.darf_day_trade(linhas)
+    assert (jan.resultado_centavos, jan.darf_centavos, jan.prejuizo_a_compensar_centavos) == (-10200, 0, 10200)
+    assert (fev.prejuizo_compensado_centavos, fev.base_centavos, fev.imposto_centavos) == (10200, 39500, 7900)
+    assert (fev.irrf_usado_centavos, fev.darf_centavos, fev.vencimento) == (500, 7400, "2026-03-31")
+    assert (mar.imposto_centavos, mar.irrf_usado_centavos, mar.darf_centavos) == (400, 20, 0)  # R$ 3,80 acumula
+    assert abr.darf_centavos == 800 + 380 and abr.vencimento == "2026-05-29"  # 31/05 é domingo
+
+
+def test_irrf_que_sobra_passa_para_o_mes_seguinte_so_no_mesmo_ano() -> None:
+    linhas = [_l("2026-11-05", "day_trade", -1000), _l("2026-11-05", "custos", -30, "IRRF S/DAY-TRADE"),
+              _l("2026-12-05", "day_trade", 1000), _l("2026-12-05", "custos", -10, "IRRF S/DAY-TRADE"),
+              _l("2027-01-05", "day_trade", 100000)]
+    nov, dez, jan = dom.darf_day_trade(linhas)
+    assert nov.irrf_a_compensar_centavos == 30 and dez.prejuizo_a_compensar_centavos == 0
+    assert dez.irrf_a_compensar_centavos == 40 and jan.irrf_usado_centavos == 0
+
+
+def test_rentabilidade_pondera_aporte_pelo_tempo(con: Any) -> None:
+    dom.importar_extrato(con, ler_extrato_clear(xlsx()), "e.xlsx", datetime(2026, 11, 20))
+    # único aporte: R$ 100 em 30/10; patrimônio de R$ 90 em 09/11 (10 dias)
+    r = dom.rentabilidade(con, 9000, date(2026, 11, 9))
+    assert r is not None and r.dias == 10 and r.capital_medio_centavos == 10000
+    assert r.resultado_centavos == -1000 and r.pct == -10.0
+    assert dom.rentabilidade(con, 9000, date(2026, 10, 30)) is None
+
+
+def test_tela_mostra_indicadores_tecnicos(cliente: TestClient) -> None:
+    envio = cliente.post("/investimentos/importar",
+                         files={"arquivo": ("e.xlsx", xlsx(), "application/octet-stream")})
+    t = envio.text
+    assert "Rentabilidade (Modified Dietz)" in t and "Capital médio investido" in t
+    assert "DARF do day-trade · 11/2026" in t and "Prejuízo a compensar" in t
+    assert "Profit factor" in t and "Payoff" in t and "Drawdown máximo" in t

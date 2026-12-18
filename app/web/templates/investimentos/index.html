@@ -2,6 +2,8 @@
 {% from "_macros.html" import estado_vazio, alerta %}
 {% from "_icones.html" import icone %}
 {% block titulo %}Investimentos{% endblock %}
+{% macro razao(x) %}{{ ('%.2f'|format(x))|replace('.', ',') if x is not none else '-' }}{% endmacro %}
+{% macro pct(x) %}{{ (('%+.1f'|format(x))|replace('.', ',') ~ '%') if x is not none else '-' }}{% endmacro %}
 {% block cabecalho %}<script src="/static/js/echarts.min.js?v={{ versao_static }}" defer></script>
 <script src="/static/js/investimentos.js?v={{ versao_static }}" defer></script>{% endblock %}
 {% block cabecalho_pagina %}{% include "investimentos/_cabecalho.html" %}{% endblock %}
@@ -43,6 +45,32 @@
     <div class="inv-linha inv-total" role="row"><span role="cell">Resultado</span><span role="cell" class="valor {{ 'entrada' if p.ganho > 0 else 'saida' if p.ganho < 0 }}">{{ '+ ' if p.ganho > 0 }}{{ p.ganho|brl }}</span></div>
   </div>
   {% endif %}
+</section>
+{% endif %}
+
+{% if rentabilidade or darf %}
+{% set r = rentabilidade %}
+<section class="painel" aria-label="Rentabilidade e imposto">
+  <div class="painel-cabecalho"><div class="painel-titulo"><h2>Rentabilidade e imposto</h2><p class="subtitulo">A rentabilidade divide o resultado pelo capital médio (Modified Dietz): cada aporte pesa pelo tempo em que ficou investido, então dinheiro que acabou de entrar não dilui a conta. A DARF é uma estimativa do imposto do day-trade.</p></div></div>
+  <div class="grade-kpi" aria-label="Indicadores de rentabilidade e imposto">
+    {% if r %}
+    <div class="kpi"><div class="rotulo">Rentabilidade (Modified Dietz)</div>
+      <div class="valor numero {{ 'entrada' if r.resultado_centavos > 0 else 'saida' if r.resultado_centavos < 0 }}">{{ pct(r.pct) }}</div>
+      <span class="kpi-variacao">resultado {{ r.resultado_centavos|brl }} em {{ r.dias }} dia{{ 's' if r.dias != 1 }}</span></div>
+    <div class="kpi"><div class="rotulo">Capital médio investido</div>
+      <div class="valor numero">{{ r.capital_medio_centavos|brl }}</div>
+      <span class="kpi-variacao">desde {{ r.inicio|data_br }}, ponderado pelo tempo</span></div>
+    {% endif %}
+    {% if darf %}
+    <div class="kpi"><div class="rotulo">DARF do day-trade · {{ darf.mes[5:7] }}/{{ darf.mes[:4] }}</div>
+      <div class="valor numero {{ 'saida' if darf.darf_centavos > 0 }}">{{ darf.darf_centavos|brl }}</div>
+      <span class="kpi-variacao">{% if darf.darf_centavos > 0 %}código 6015, vence {{ darf.vencimento|data_br }}{% elif darf.resultado_centavos < 0 %}mês com prejuízo, sem imposto{% elif darf.imposto_centavos > 0 %}abaixo de R$ 10 ou coberto pelo IRRF{% else %}sem imposto no mês{% endif %}</span></div>
+    <div class="kpi"><div class="rotulo">Prejuízo a compensar</div>
+      <div class="valor numero">{{ darf.prejuizo_a_compensar_centavos|brl }}</div>
+      <span class="kpi-variacao">abate lucros futuros do day-trade · IRRF a compensar {{ darf.irrf_a_compensar_centavos|brl }}</span></div>
+    {% endif %}
+  </div>
+  {% if darf %}<p class="campo-ajuda">{{ icone("info", 14) }} Day-trade: 20% sobre o lucro líquido do mês (ajustes menos custos operacionais), depois de compensar prejuízos anteriores e descontar o IRRF retido. Não inclui vendas de ações e FIIs fora do day-trade. Confira antes de pagar.</p>{% endif %}
 </section>
 {% endif %}
 
@@ -95,6 +123,22 @@
       <div class="valor numero {{ 'saida' if diario.pior.liquido_centavos < 0 }}">{{ diario.pior.liquido_centavos|brl }}</div>
       <span class="kpi-variacao">{{ diario.pior.data|data_br }}</span></div>
   </div>
+  {% set dd = diario.drawdown %}
+  <div class="grade-kpi" aria-label="Indicadores técnicos do day-trade">
+    <div class="kpi"><div class="rotulo">Profit factor</div>
+      <div class="valor numero {{ 'entrada' if diario.profit_factor and diario.profit_factor > 1 else 'saida' if diario.profit_factor is not none }}">{{ razao(diario.profit_factor) }}</div>
+      <span class="kpi-variacao">ganhos {{ diario.ganhos_centavos|brl }} ÷ perdas {{ (diario.perdas_centavos|abs)|brl }}</span></div>
+    <div class="kpi"><div class="rotulo">Payoff</div>
+      <div class="valor numero">{{ razao(diario.payoff) }}</div>
+      <span class="kpi-variacao">ganho médio {{ diario.ganho_medio_centavos|brl if diario.ganho_medio_centavos is not none else '-' }} · perda média {{ (diario.perda_media_centavos|abs)|brl if diario.perda_media_centavos is not none else '-' }}</span></div>
+    <div class="kpi"><div class="rotulo">Expectativa por dia</div>
+      <div class="valor numero {{ 'entrada' if diario.expectativa_centavos > 0 else 'saida' if diario.expectativa_centavos < 0 }}">{{ diario.expectativa_centavos|brl }}</div>
+      <span class="kpi-variacao">resultado médio de cada dia operado</span></div>
+    <div class="kpi"><div class="rotulo">Drawdown máximo</div>
+      <div class="valor numero {{ 'saida' if dd }}">{{ (-dd.centavos)|brl if dd else 'R$ 0,00' }}</div>
+      <span class="kpi-variacao">{% if dd %}{{ 'do início' if not dd.pico else 'de ' ~ (dd.pico|data_br) }} até {{ dd.fundo|data_br }}{% else %}sem queda no acumulado{% endif %}</span></div>
+  </div>
+  <p class="campo-ajuda">{{ icone("info", 14) }} Profit factor acima de 1: os dias de ganho somam mais que os de perda. Payoff: quanto o dia médio de ganho vale perto do dia médio de perda. Drawdown: a maior queda do resultado acumulado a partir de um pico.</p>
   <div id="inv-calendario" class="grafico" role="img" aria-label="Calendário do resultado diário do day-trade; os valores de cada dia estão na tabela de lançamentos" data-dias="{{ dias_json }}"></div>
 </section>
 {% endif %}
